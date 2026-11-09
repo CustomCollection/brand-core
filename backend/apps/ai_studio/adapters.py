@@ -1,9 +1,9 @@
 """
 AI Model Adapters for CustomCollection Design Engine.
 
-Configured Models:
-1. Text-to-Text Model: OpenAI GPT (gpt-4o-mini / gpt-4o)
-2. Text-to-Image Model: OpenAI DALL-E (dall-e-3)
+Configured Cloudflare Workers AI Models:
+1. Text-to-Text Model: GLM-4.7-Flash (@cf/zai-org/glm-4.7-flash)
+2. Text-to-Image Model: FLUX.2 Klein 4B (@cf/black-forest-labs/flux-2-klein-4b)
 """
 
 import io
@@ -35,6 +35,109 @@ class BaseTextAdapter:
         }
         """
         raise NotImplementedError
+
+
+class CloudflareTextAdapter(BaseTextAdapter):
+    """
+    Cloudflare Workers AI Text LLM Adapter for GLM-4.7-Flash (@cf/zai-org/glm-4.7-flash).
+    Provides conversational fashion design guidance and prompt engineering.
+    """
+
+    def __init__(self):
+        self.account_id = config("CLOUDFLARE_ACCOUNT_ID", default="").strip()
+        self.api_token = config(
+            "CLOUDFLARE_API_TOKEN",
+            default=config("CLOUDFLARE_API_KEY", default="")
+        ).strip()
+        raw_model = config(
+            "CLOUDFLARE_TEXT_MODEL",
+            default="@cf/zai-org/glm-4.7-flash"
+        ).strip()
+
+        # Handle user-friendly aliases like "GLM-4.7-Flash" or full CF ID
+        if "glm" in raw_model.lower() and not raw_model.startswith("@cf/"):
+            self.model = "@cf/zai-org/glm-4.7-flash"
+        else:
+            self.model = raw_model or "@cf/zai-org/glm-4.7-flash"
+
+    def is_configured(self):
+        return bool(self.account_id and self.api_token)
+
+    def prepare_design_prompt(self, user_prompt, conversation_history, reference_image_url=None):
+        if not self.is_configured():
+            if config("DJANGO_DEBUG", default=False, cast=bool) or config("DJANGO_ENV", default="development") == "development":
+                logger.info("Cloudflare credentials not configured. Using development mock text adapter.")
+                return MockDevTextAdapter().prepare_design_prompt(user_prompt, conversation_history, reference_image_url)
+            raise ValueError("CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN is not configured in .env.")
+
+        url = f"https://api.cloudflare.com/client/v4/accounts/{self.account_id}/ai/run/{self.model}"
+        headers = {
+            "Authorization": f"Bearer {self.api_token}",
+            "Content-Type": "application/json",
+        }
+
+        system_instruction = (
+            "You are an expert fashion graphic designer and creative director for CustomCollection. "
+            "A user will give you an apparel design idea. You must converse naturally, give helpful design advice, "
+            "and craft a high-detail, print-ready image generation prompt optimized for t-shirt graphics "
+            "(clean borders, vibrant, isolated transparent/solid background, no t-shirt mockup in the art itself). "
+            "Respond in JSON format: "
+            '{"assistant_reply": "<friendly concise advice for user>", "refined_prompt": "<isolated t-shirt graphic prompt>"}'
+        )
+
+        messages = [{"role": "system", "content": system_instruction}]
+        for msg in conversation_history[-6:]:
+            role = "user" if msg.role == "user" else "assistant"
+            messages.append({"role": role, "content": msg.content})
+
+        current_content = f"User Request: {user_prompt}"
+        if reference_image_url:
+            current_content += f"\n[User provided 1 style reference image: {reference_image_url}]"
+
+        messages.append({"role": "user", "content": current_content})
+
+        payload = {
+            "messages": messages,
+            "max_tokens": 1024,
+            "temperature": 0.7,
+        }
+
+        resp = requests.post(url, headers=headers, json=payload, timeout=30)
+        resp.raise_for_status()
+        data = resp.json()
+
+        if not data.get("success", True) and "errors" in data and data["errors"]:
+            raise RuntimeError(f"Cloudflare Workers AI error: {data['errors']}")
+
+        raw_text = ""
+        if "result" in data and isinstance(data["result"], dict):
+            raw_text = data["result"].get("response", "")
+        elif "choices" in data and data["choices"]:
+            raw_text = data["choices"][0].get("message", {}).get("content", "")
+
+        assistant_reply = "Here is your custom design artwork!"
+        refined_prompt = user_prompt
+
+        if raw_text:
+            try:
+                clean_text = raw_text.strip()
+                if "```json" in clean_text:
+                    clean_text = clean_text.split("```json")[1].split("```")[0].strip()
+                elif "```" in clean_text:
+                    clean_text = clean_text.split("```")[1].split("```")[0].strip()
+                parsed = json.loads(clean_text)
+                assistant_reply = parsed.get("assistant_reply", assistant_reply)
+                refined_prompt = parsed.get("refined_prompt", refined_prompt)
+            except Exception:
+                assistant_reply = raw_text
+                refined_prompt = user_prompt
+
+        return {
+            "refined_prompt": refined_prompt,
+            "assistant_reply": assistant_reply,
+            "provider": "cloudflare",
+            "model": self.model,
+        }
 
 
 class GeminiTextAdapter(BaseTextAdapter):
@@ -261,6 +364,98 @@ class BaseImageAdapter:
         raise NotImplementedError
 
 
+class CloudflareImageAdapter(BaseImageAdapter):
+    """
+    Cloudflare Workers AI Image Generation Adapter for FLUX.2 Klein 4B (@cf/black-forest-labs/flux-2-klein-4b).
+    Ultra-fast distilled image generation model using multipart/form-data inputs.
+    """
+
+    def __init__(self):
+        self.account_id = config("CLOUDFLARE_ACCOUNT_ID", default="").strip()
+        self.api_token = config(
+            "CLOUDFLARE_API_TOKEN",
+            default=config("CLOUDFLARE_API_KEY", default="")
+        ).strip()
+        raw_model = config(
+            "CLOUDFLARE_IMAGE_MODEL",
+            default="@cf/black-forest-labs/flux-2-klein-4b"
+        ).strip()
+
+        # Handle user-friendly aliases like "FLUX.2 Klein 4B" or full CF ID
+        if "flux" in raw_model.lower() and not raw_model.startswith("@cf/"):
+            self.model = "@cf/black-forest-labs/flux-2-klein-4b"
+        else:
+            self.model = raw_model or "@cf/black-forest-labs/flux-2-klein-4b"
+
+    def is_configured(self):
+        return bool(self.account_id and self.api_token)
+
+    def generate_artwork(self, prompt, reference_image_url=None):
+        if not self.is_configured():
+            if config("DJANGO_DEBUG", default=False, cast=bool) or config("DJANGO_ENV", default="development") == "development":
+                logger.info("Cloudflare credentials not configured. Using development mock image adapter.")
+                return MockDevImageAdapter().generate_artwork(prompt, reference_image_url)
+            raise ValueError("CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN is not configured in .env.")
+
+        url = f"https://api.cloudflare.com/client/v4/accounts/{self.account_id}/ai/run/{self.model}"
+        headers = {
+            "Authorization": f"Bearer {self.api_token}",
+        }
+
+        # Optimized prompt for clean apparel printing graphics
+        apparel_prompt = (
+            f"{prompt}, apparel graphic design, clean sharp edges, isolated vector art, "
+            f"vibrant colors, 300 DPI print quality, no t-shirt mockup, no mannequin"
+        )
+
+        data = {
+            "prompt": apparel_prompt,
+            "width": "1024",
+            "height": "1024",
+        }
+
+        files = {}
+        if reference_image_url:
+            try:
+                ref_resp = requests.get(reference_image_url, timeout=15)
+                if ref_resp.status_code == 200:
+                    files["image"] = ("reference.png", ref_resp.content, "image/png")
+            except Exception as e:
+                logger.warning(f"Could not load reference image for FLUX: {e}")
+
+        if files:
+            resp = requests.post(url, headers=headers, data=data, files=files, timeout=60)
+        else:
+            resp = requests.post(url, headers=headers, data=data, timeout=60)
+
+        resp.raise_for_status()
+
+        # Handle either direct binary image bytes or JSON envelope containing base64 string
+        content_type = resp.headers.get("content-type", "")
+        if "application/json" in content_type:
+            payload = resp.json()
+            if not payload.get("success", True) and "errors" in payload and payload["errors"]:
+                raise RuntimeError(f"Cloudflare FLUX error: {payload['errors']}")
+
+            result = payload.get("result", {})
+            b64_str = result.get("image") if isinstance(result, dict) else payload.get("image")
+            if not b64_str:
+                raise RuntimeError(f"No image returned from Cloudflare FLUX: {payload}")
+
+            import base64
+            image_bytes = base64.b64decode(b64_str)
+        else:
+            image_bytes = resp.content
+
+        return {
+            "image_bytes": image_bytes,
+            "provider": "cloudflare",
+            "model": self.model,
+            "width": 1024,
+            "height": 1024,
+        }
+
+
 class OpenAIDallEAdapter(BaseImageAdapter):
     """OpenAI DALL-E 3 image generation adapter."""
 
@@ -476,29 +671,23 @@ class MockDevImageAdapter(BaseImageAdapter):
 
 
 # ==============================================================================
-# PIPELINE CONTROLLER (Direct Single-Model Architecture)
+# PIPELINE CONTROLLER (Direct Single-Model Cloudflare Architecture)
 # ==============================================================================
 
 def get_text_adapter():
-    """Returns the primary text-to-text model adapter."""
-    provider = config("AI_TEXT_PROVIDER", default="openai").lower().strip()
-    if provider == "gemini" or (not config("OPENAI_API_KEY", default="") and config("GEMINI_API_KEY", default="")):
-        return GeminiTextAdapter()
-    return OpenAITextAdapter()
+    """Returns the primary text-to-text model adapter (Cloudflare GLM-4.7-Flash)."""
+    return CloudflareTextAdapter()
 
 
 def get_image_adapter():
-    """Returns the primary text-to-image model adapter."""
-    provider = config("AI_IMAGE_PROVIDER", default="openai").lower().strip()
-    if provider == "stability" or (not config("OPENAI_API_KEY", default="") and config("STABILITY_API_KEY", default="")):
-        return StabilityImageAdapter()
-    return OpenAIDallEAdapter()
+    """Returns the primary text-to-image model adapter (Cloudflare FLUX.2 Klein 4B)."""
+    return CloudflareImageAdapter()
 
 
 class AIServicePipeline:
     """
-    Executes prompt preparation using one configured text-to-text model
-    and artwork generation using one configured text-to-image model.
+    Executes prompt preparation using Cloudflare GLM-4.7-Flash
+    and artwork generation using Cloudflare FLUX.2 Klein 4B.
     """
 
     def __init__(self):
@@ -506,13 +695,13 @@ class AIServicePipeline:
         self.image_adapter = get_image_adapter()
 
     def execute_text_generation(self, user_prompt, conversation_history, reference_image_url=None):
-        """Prepares design prompt using the configured text-to-text model."""
+        """Prepares design prompt using Cloudflare GLM-4.7-Flash."""
         res = self.text_adapter.prepare_design_prompt(user_prompt, conversation_history, reference_image_url)
         logger.info(f"Text prompt prepared via: {res.get('provider')} ({res.get('model')})")
         return res
 
     def execute_image_generation(self, prompt, reference_image_url=None):
-        """Generates artwork using the configured text-to-image model."""
+        """Generates artwork using Cloudflare FLUX.2 Klein 4B."""
         res = self.image_adapter.generate_artwork(prompt, reference_image_url)
         logger.info(f"Artwork generated via: {res.get('provider')} ({res.get('model')})")
         return res
