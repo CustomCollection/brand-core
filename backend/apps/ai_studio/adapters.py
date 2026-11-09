@@ -1,17 +1,9 @@
 """
-Replaceable AI Model Adapters with Multi-Provider Fallback.
+AI Model Adapters for CustomCollection Design Engine.
 
-Text LLM Pipeline:
-Priority 1: Google Gemini (gemini-1.5-flash / gemini-1.5-pro)
-Priority 2: OpenAI (gpt-4o-mini / gpt-4o)
-Priority 3: Anthropic Claude (claude-3-5-sonnet)
-Fallback: Mock/Dev Intelligent Rule-Based Adapter
-
-Text-to-Image Diffusion Pipeline:
-Priority 1: OpenAI DALL-E 3
-Priority 2: Stability AI (SDXL)
-Priority 3: Replicate (stability-ai/sdxl)
-Fallback: Mock/Dev Procedural Graphic Generator (renders print-ready vector/typography art via Pillow)
+Configured Models:
+1. Text-to-Text Model: OpenAI GPT (gpt-4o-mini / gpt-4o)
+2. Text-to-Image Model: OpenAI DALL-E (dall-e-3)
 """
 
 import io
@@ -117,7 +109,10 @@ class OpenAITextAdapter(BaseTextAdapter):
 
     def prepare_design_prompt(self, user_prompt, conversation_history, reference_image_url=None):
         if not self.is_configured():
-            raise ValueError("OPENAI_API_KEY is not configured.")
+            if config("DJANGO_DEBUG", default=False, cast=bool) or config("DJANGO_ENV", default="development") == "development":
+                logger.info("OPENAI_API_KEY not configured. Using development mock text adapter.")
+                return MockDevTextAdapter().prepare_design_prompt(user_prompt, conversation_history, reference_image_url)
+            raise ValueError("OPENAI_API_KEY is not configured in .env. Please provide your OpenAI API key.")
 
         url = "https://api.openai.com/v1/chat/completions"
         headers = {
@@ -278,7 +273,10 @@ class OpenAIDallEAdapter(BaseImageAdapter):
 
     def generate_artwork(self, prompt, reference_image_url=None):
         if not self.is_configured():
-            raise ValueError("OPENAI_API_KEY is not configured.")
+            if config("DJANGO_DEBUG", default=False, cast=bool) or config("DJANGO_ENV", default="development") == "development":
+                logger.info("OPENAI_API_KEY not configured. Using development mock image adapter.")
+                return MockDevImageAdapter().generate_artwork(prompt, reference_image_url)
+            raise ValueError("OPENAI_API_KEY is not configured in .env. Please provide your OpenAI API key.")
 
         url = "https://api.openai.com/v1/images/generations"
         headers = {
@@ -478,54 +476,43 @@ class MockDevImageAdapter(BaseImageAdapter):
 
 
 # ==============================================================================
-# FALLBACK PIPELINE CONTROLLER
+# PIPELINE CONTROLLER (Direct Single-Model Architecture)
 # ==============================================================================
+
+def get_text_adapter():
+    """Returns the primary text-to-text model adapter."""
+    provider = config("AI_TEXT_PROVIDER", default="openai").lower().strip()
+    if provider == "gemini" or (not config("OPENAI_API_KEY", default="") and config("GEMINI_API_KEY", default="")):
+        return GeminiTextAdapter()
+    return OpenAITextAdapter()
+
+
+def get_image_adapter():
+    """Returns the primary text-to-image model adapter."""
+    provider = config("AI_IMAGE_PROVIDER", default="openai").lower().strip()
+    if provider == "stability" or (not config("OPENAI_API_KEY", default="") and config("STABILITY_API_KEY", default="")):
+        return StabilityImageAdapter()
+    return OpenAIDallEAdapter()
+
 
 class AIServicePipeline:
     """
-    Executes prompt preparation and image generation across registered
-    fallback providers until success.
+    Executes prompt preparation using one configured text-to-text model
+    and artwork generation using one configured text-to-image model.
     """
 
     def __init__(self):
-        # Text LLM Fallback Chain
-        self.text_adapters = [
-            GeminiTextAdapter(),
-            OpenAITextAdapter(),
-            AnthropicTextAdapter(),
-            MockDevTextAdapter(),
-        ]
-
-        # Text-to-Image Fallback Chain
-        self.image_adapters = [
-            OpenAIDallEAdapter(),
-            StabilityImageAdapter(),
-            ReplicateImageAdapter(),
-            MockDevImageAdapter(),
-        ]
+        self.text_adapter = get_text_adapter()
+        self.image_adapter = get_image_adapter()
 
     def execute_text_generation(self, user_prompt, conversation_history, reference_image_url=None):
-        errors = []
-        for adapter in self.text_adapters:
-            try:
-                res = adapter.prepare_design_prompt(user_prompt, conversation_history, reference_image_url)
-                logger.info(f"Text prompt prepared via provider: {res['provider']} ({res['model']})")
-                return res
-            except Exception as e:
-                logger.warning(f"Text adapter {adapter.__class__.__name__} failed: {e}")
-                errors.append(f"{adapter.__class__.__name__}: {str(e)}")
-
-        raise RuntimeError(f"All text LLM providers failed: {'; '.join(errors)}")
+        """Prepares design prompt using the configured text-to-text model."""
+        res = self.text_adapter.prepare_design_prompt(user_prompt, conversation_history, reference_image_url)
+        logger.info(f"Text prompt prepared via: {res.get('provider')} ({res.get('model')})")
+        return res
 
     def execute_image_generation(self, prompt, reference_image_url=None):
-        errors = []
-        for adapter in self.image_adapters:
-            try:
-                res = adapter.generate_artwork(prompt, reference_image_url)
-                logger.info(f"Image generated via provider: {res['provider']} ({res['model']})")
-                return res
-            except Exception as e:
-                logger.warning(f"Image adapter {adapter.__class__.__name__} failed: {e}")
-                errors.append(f"{adapter.__class__.__name__}: {str(e)}")
-
-        raise RuntimeError(f"All image generation providers failed: {'; '.join(errors)}")
+        """Generates artwork using the configured text-to-image model."""
+        res = self.image_adapter.generate_artwork(prompt, reference_image_url)
+        logger.info(f"Artwork generated via: {res.get('provider')} ({res.get('model')})")
+        return res

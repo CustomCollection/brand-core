@@ -4,7 +4,7 @@ Service orchestration for AI Design Workspace.
 Handles:
 - Token account management (daily free tokens + purchased balance).
 - Multi-turn conversation management.
-- Multi-provider fallback orchestration for text LLM and diffusion models.
+- Execution of configured text-to-text LLM and text-to-image diffusion models.
 - Cloudinary asset upload for reference images and generated artwork.
 - Seamless artwork persistence and token deduction.
 """
