@@ -189,13 +189,16 @@ export default function useAIChat(initialChatId = null) {
 
       const res = await apiPost(DESIGN_ENDPOINTS.AI_STUDIO.SEND_MESSAGE(targetChatId), formData);
 
-      // Replace optimistic message and append assistant message & artwork
+      // Replace optimistic message and append assistant message & artwork (if generated)
       setActiveConversation((prev) => {
         const filteredMsgs = (prev?.messages || []).filter((m) => m.id !== tempUserMsg.id);
+        const updatedArtworks = res.artwork
+          ? [res.artwork, ...(prev?.artworks || [])]
+          : prev?.artworks || [];
         return {
           ...prev,
           messages: [...filteredMsgs, res.user_message, res.assistant_message],
-          artworks: [res.artwork, ...(prev?.artworks || [])],
+          artworks: updatedArtworks,
         };
       });
 

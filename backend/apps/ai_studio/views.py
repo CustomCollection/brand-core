@@ -122,7 +122,7 @@ class SendMessageView(APIView):
                 {
                     "user_message": AIMessageSerializer(result["user_message"]).data,
                     "assistant_message": AIMessageSerializer(result["assistant_message"]).data,
-                    "artwork": GeneratedArtworkSerializer(result["artwork"]).data,
+                    "artwork": GeneratedArtworkSerializer(result["artwork"]).data if result.get("artwork") else None,
                     "tokens_remaining": result["tokens_remaining"],
                 },
                 status=status.HTTP_200_OK,

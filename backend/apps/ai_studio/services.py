@@ -82,29 +82,30 @@ def process_user_generation_request(
 ):
     """
     End-to-end execution of a conversational design generation turn:
-    1. Check token balance.
-    2. Handle single reference image attachment if provided.
-    3. Run Text LLM with fallback chain for intent classification & prompt preparation.
-    4. Run Text-to-Image diffusion with fallback chain.
-    5. Upload artwork to Cloudinary.
-    6. Record messages and GeneratedArtwork.
-    7. Deduct token.
+    1. Handle single reference image attachment if provided.
+    2. Save User AIMessage.
+    3. Retrieve conversation history & latest generated artwork in this chat.
+    4. Call text-to-text LLM (GLM-4.7-Flash) for intent classification & prompt synthesis.
+    5. If intent is 'chat' (e.g. 'hi', greeting):
+       - Return conversational response immediately without calling diffusion model.
+       - Zero tokens deducted!
+    6. If intent is 'generate_image':
+       - Verify token account (must have >= 1 token).
+       - Call diffusion model (FLUX.2 Klein 4B) with latest artwork context.
+       - Auto-transparentize background for DTG/DTF printing.
+       - Upload to Cloudinary.
+       - Deduct 1 token.
+       - Save assistant message & GeneratedArtwork.
     """
-    # 1. Token validation
-    token_account = get_or_create_token_account(user=user, session_key=session_key)
-    if token_account.available_tokens < 1:
-        raise ValueError(
-            "Daily free generation tokens exhausted (5/5 used). Please wait until midnight IST or purchase additional tokens."
-        )
-
     start_time = time.time()
+    token_account = get_or_create_token_account(user=user, session_key=session_key)
 
-    # 2. Reference image handling (max 1 active reference per cycle)
+    # 1. Reference image handling (max 1 active reference per cycle)
     ref_image_url = reference_url
     if reference_file:
         ref_image_url = upload_reference_image(reference_file)
 
-    # 3. Create User AIMessage
+    # 2. Record User AIMessage
     user_msg = AIMessage.objects.create(
         conversation=conversation,
         role=AIMessage.Role.USER,
@@ -112,32 +113,109 @@ def process_user_generation_request(
         reference_image_url=ref_image_url or "",
     )
 
-    # 4. Text LLM prompt preparation
+    # 3. Retrieve conversation history & latest generated artwork
     history = list(conversation.messages.all().order_by("created_at"))
+    latest_artwork = conversation.artworks.order_by("-created_at").first()
+    latest_artwork_url = latest_artwork.image_url if latest_artwork else None
+    latest_artwork_prompt = latest_artwork.prompt_used if latest_artwork else None
+
+    # 4. Text LLM Intent Classification & Prompt Synthesis
     text_result = pipeline.execute_text_generation(
         user_prompt=user_prompt,
         conversation_history=history,
         reference_image_url=ref_image_url,
+        latest_artwork_url=latest_artwork_url,
+        latest_artwork_prompt=latest_artwork_prompt,
     )
 
-    refined_prompt = text_result["refined_prompt"]
-    assistant_reply = text_result["assistant_reply"]
+    intent = text_result.get("intent", "generate_image")
+    assistant_reply = text_result.get("assistant_reply", "How can I help you design today?")
+    refined_prompt = text_result.get("refined_prompt", "")
 
-    # 5. Image generation
-    image_result = pipeline.execute_image_generation(
-        prompt=refined_prompt,
-        reference_image_url=ref_image_url,
-    )
+    # =========================================================================
+    # CASE A: INTENT IS CHAT (Greeting, general question, no image requested)
+    # =========================================================================
+    if intent == "chat" or not refined_prompt:
+        assistant_msg = AIMessage.objects.create(
+            conversation=conversation,
+            role=AIMessage.Role.ASSISTANT,
+            content=assistant_reply,
+            generated_image_url="",
+            generation_metadata={
+                "intent": "chat",
+                "text_provider": text_result.get("provider", "cloudflare"),
+                "text_model": text_result.get("model", "glm-4.7-flash"),
+                "tokens_deducted": 0,
+            },
+        )
+        conversation.save(update_fields=["updated_at"])
+        return {
+            "user_message": user_msg,
+            "assistant_message": assistant_msg,
+            "artwork": None,
+            "tokens_remaining": token_account.available_tokens,
+        }
 
-    # 6. Upload artwork to Cloudinary
+    # =========================================================================
+    # CASE B: INTENT IS GENERATE IMAGE
+    # =========================================================================
+    if token_account.available_tokens < 1:
+        error_msg = "You have used all 5 free daily design tokens. Your tokens will automatically replenish at midnight (00:00 IST)."
+        assistant_msg = AIMessage.objects.create(
+            conversation=conversation,
+            role=AIMessage.Role.ASSISTANT,
+            content=error_msg,
+            generated_image_url="",
+            generation_metadata={"error": "tokens_exhausted", "tokens_deducted": 0},
+        )
+        return {
+            "user_message": user_msg,
+            "assistant_message": assistant_msg,
+            "artwork": None,
+            "tokens_remaining": token_account.available_tokens,
+        }
+
+    # Attempt image generation with graceful error handling
+    try:
+        image_result = pipeline.execute_image_generation(
+            prompt=refined_prompt,
+            reference_image_url=ref_image_url or latest_artwork_url,
+        )
+    except Exception as e:
+        err_str = str(e)
+        logger.error(f"Image generation failed for prompt '{refined_prompt}': {err_str}")
+        if "flagged" in err_str.lower() or "3030" in err_str or "safety" in err_str.lower():
+            friendly_reply = (
+                "⚠️ Your design request was flagged by Cloudflare's content filter (often triggered by trademarked names like superhero characters or brand logos).\n\n"
+                "💡 Tip: Try describing the concept using original visual details (e.g. 'arachnid hero in webbed suit' instead of copyrighted names)."
+            )
+        else:
+            friendly_reply = (
+                "We encountered a temporary issue generating this artwork. Please try rephrasing your design request."
+            )
+
+        assistant_msg = AIMessage.objects.create(
+            conversation=conversation,
+            role=AIMessage.Role.ASSISTANT,
+            content=friendly_reply,
+            generated_image_url="",
+            generation_metadata={"error": err_str, "tokens_deducted": 0},
+        )
+        return {
+            "user_message": user_msg,
+            "assistant_message": assistant_msg,
+            "artwork": None,
+            "tokens_remaining": token_account.available_tokens,
+        }
+
+    # Upload transparent artwork to Cloudinary
     final_image_url = upload_generated_artwork(
         image_bytes=image_result["image_bytes"],
         prompt=refined_prompt,
     )
-
     elapsed_time = round(time.time() - start_time, 2)
 
-    # 7. Create Assistant AIMessage with generation metadata
+    # Record Assistant message
     assistant_msg = AIMessage.objects.create(
         conversation=conversation,
         role=AIMessage.Role.ASSISTANT,
@@ -154,7 +232,7 @@ def process_user_generation_request(
         },
     )
 
-    # 8. Record GeneratedArtwork
+    # Record GeneratedArtwork
     artwork = GeneratedArtwork.objects.create(
         conversation=conversation,
         message=assistant_msg,
@@ -168,10 +246,10 @@ def process_user_generation_request(
         height=image_result["height"],
     )
 
-    # 9. Deduct token
+    # Deduct 1 token
     token_account.deduct_token()
 
-    # 10. Update conversation summary & stats
+    # Update conversation stats
     conversation.total_generations += 1
     if not conversation.title or conversation.title == "New Design Chat":
         words = user_prompt.split()
