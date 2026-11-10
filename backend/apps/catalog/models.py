@@ -155,6 +155,44 @@ class Category(TimeStampedModel):
         help_text="Right sleeve/shoulder placement (rs) base mockup image URL",
     )
 
+    # Optional 6 Fabric Masks for Dynamic Color Tinting
+    front_mask = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Front placement (fr) fabric mask URL for dynamic color tinting",
+    )
+    back_mask = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Back placement (bk) fabric mask URL for dynamic color tinting",
+    )
+    left_pocket_mask = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Left pocket placement (lp) fabric mask URL for dynamic color tinting",
+    )
+    right_pocket_mask = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Right pocket placement (rp) fabric mask URL for dynamic color tinting",
+    )
+    left_sleeve_mask = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Left sleeve placement (ls) fabric mask URL for dynamic color tinting",
+    )
+    right_sleeve_mask = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Right sleeve placement (rs) fabric mask URL for dynamic color tinting",
+    )
+
     # Default printable area dimensions (inches)
     default_print_width_inches = models.DecimalField(
         max_digits=5,
@@ -195,6 +233,18 @@ class Category(TimeStampedModel):
             "rs": self.right_sleeve_mockup,
         }
         return mapping.get(placement_code, self.front_mockup)
+
+    def get_mask_for_placement(self, placement_code):
+        """Return the fabric mask URL for a specific placement code."""
+        mapping = {
+            "fr": self.front_mask,
+            "bk": self.back_mask,
+            "lp": self.left_pocket_mask,
+            "rp": self.right_pocket_mask,
+            "ls": self.left_sleeve_mask,
+            "rs": self.right_sleeve_mask,
+        }
+        return mapping.get(placement_code, "")
 
 
 class CategoryColorMockup(TimeStampedModel):

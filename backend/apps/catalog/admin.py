@@ -142,6 +142,21 @@ class CategoryAdmin(admin.ModelAdmin):
                 ),
             },
         ),
+        (
+            "Dynamic Color Tinting Fabric Masks (Optional)",
+            {
+                "fields": (
+                    ("front_mask", "back_mask"),
+                    ("left_pocket_mask", "right_pocket_mask"),
+                    ("left_sleeve_mask", "right_sleeve_mask"),
+                ),
+                "description": (
+                    "Upload or paste PNG alpha mask URLs for the garment fabric area. "
+                    "When provided, any color without a dedicated mockup will be realistically tinted dynamically."
+                ),
+                "classes": ("collapse",),
+            },
+        ),
     )
 
     def main_preview(self, obj):

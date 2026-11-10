@@ -42,6 +42,14 @@ export default function PlacementSidebar({
           const customMockup = colorMockupForPlacement || category?.mockups?.[item.code];
           const mockupSrc = customMockup || item.defaultMockup;
 
+          const hasExplicitColorMockup = Boolean(colorMockupForPlacement);
+          const maskUrl = category?.masks?.[item.code];
+          const isWhite =
+            colorHex.toUpperCase() === '#FFFFFF' ||
+            colorHex.toUpperCase() === '#FFF' ||
+            selectedColor?.name?.toLowerCase() === 'white';
+          const isDynamicColor = !hasExplicitColorMockup && Boolean(maskUrl) && !isWhite;
+
           return (
             <button
               key={item.code}
@@ -57,23 +65,37 @@ export default function PlacementSidebar({
               {/* Thumbnail Container */}
               <div
                 className="relative w-full aspect-square rounded-lg overflow-hidden flex items-center justify-center p-1 bg-neutral-100 dark:bg-neutral-800"
-                style={{
-                  color: colorHex,
-                }}
+                style={{ isolation: 'isolate' }}
               >
                 {/* Garment Mockup Image */}
                 <img
                   src={mockupSrc}
                   alt={item.label}
                   className="w-full h-full object-contain filter drop-shadow-sm transition-transform group-hover:scale-105"
-                  style={{
-                    color: colorHex,
-                  }}
                 />
+
+                {/* Dynamic Color Tint Overlay on Thumbnail */}
+                {isDynamicColor && maskUrl && (
+                  <div
+                    className="absolute inset-0 pointer-events-none transition-colors duration-200"
+                    style={{
+                      backgroundColor: colorHex,
+                      mixBlendMode: 'multiply',
+                      WebkitMaskImage: `url("${maskUrl}")`,
+                      maskImage: `url("${maskUrl}")`,
+                      WebkitMaskSize: 'contain',
+                      maskSize: 'contain',
+                      WebkitMaskPosition: 'center',
+                      maskPosition: 'center',
+                      WebkitMaskRepeat: 'no-repeat',
+                      maskRepeat: 'no-repeat',
+                    }}
+                  />
+                )}
 
                 {/* Has Artwork Active Dot */}
                 {hasArtwork && (
-                  <span className="absolute top-1 right-1 flex h-2.5 w-2.5">
+                  <span className="absolute top-1 right-1 flex h-2.5 w-2.5 z-10">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500 border border-white"></span>
                   </span>

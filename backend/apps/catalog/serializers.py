@@ -88,6 +88,7 @@ class CategoryDetailSerializer(serializers.ModelSerializer):
     placements = serializers.SerializerMethodField()
     mockups = serializers.SerializerMethodField()
     color_mockups = serializers.SerializerMethodField()
+    masks = serializers.SerializerMethodField()
 
     class Meta:
         model = Category
@@ -105,10 +106,21 @@ class CategoryDetailSerializer(serializers.ModelSerializer):
             "printing_methods",
             "mockups",
             "color_mockups",
+            "masks",
             "placements",
             "default_print_width_inches",
             "default_print_height_inches",
         )
+
+    def get_masks(self, obj):
+        return {
+            "fr": obj.front_mask,
+            "bk": obj.back_mask,
+            "lp": obj.left_pocket_mask,
+            "rp": obj.right_pocket_mask,
+            "ls": obj.left_sleeve_mask,
+            "rs": obj.right_sleeve_mask,
+        }
 
     def get_color_mockups(self, obj):
         """

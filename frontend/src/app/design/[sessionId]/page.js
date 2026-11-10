@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useRef, useState } from 'react';
+import { use, useRef, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Save, Sparkles, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
@@ -64,6 +64,18 @@ export default function DesignEditorSessionPage({ params }) {
     activePlacementConfig?.mockup_url ||
     category?.mockups?.[activePlacement] ||
     `/mockups/${activePlacement === 'fr' ? 'front' : activePlacement === 'bk' ? 'back' : activePlacement === 'lp' ? 'left_pocket' : activePlacement === 'rp' ? 'right_pocket' : activePlacement === 'ls' ? 'left_sleeve' : 'right_sleeve'}.svg`;
+
+  // Preload dynamic color fabric masks for 0ms instantaneous color switching
+  useEffect(() => {
+    if (category?.masks) {
+      Object.values(category.masks).forEach((url) => {
+        if (url && typeof url === 'string') {
+          const img = new Image();
+          img.src = url;
+        }
+      });
+    }
+  }, [category?.masks]);
 
   // Handle artwork addition from file picker
   const handleAddArtwork = async (file) => {
@@ -206,6 +218,8 @@ export default function DesignEditorSessionPage({ params }) {
               ref={canvasRef}
               activePlacement={activePlacement}
               mockupUrl={activeMockupUrl}
+              maskUrl={category?.masks?.[activePlacement]}
+              hasExplicitMockup={Boolean(colorMockupForActivePlacement)}
               selectedColor={selectedColor}
               placementConfig={activePlacementConfig}
               savedPlacementData={placementsState[activePlacement]}

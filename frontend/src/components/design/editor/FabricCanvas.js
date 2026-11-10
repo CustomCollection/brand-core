@@ -11,6 +11,8 @@ const FabricCanvas = forwardRef(function FabricCanvas(
   {
     activePlacement = 'fr',
     mockupUrl = '/mockups/front.svg',
+    maskUrl = '',
+    hasExplicitMockup = false,
     selectedColor = null,
     placementConfig = null,
     savedPlacementData = null,
@@ -312,6 +314,12 @@ const FabricCanvas = forwardRef(function FabricCanvas(
   }));
 
   const garmentColorHex = selectedColor?.hex_code || '#F5F5F0';
+  const isWhite =
+    garmentColorHex.toUpperCase() === '#FFFFFF' ||
+    garmentColorHex.toUpperCase() === '#FFF' ||
+    selectedColor?.name?.toLowerCase() === 'white';
+
+  const isDynamicColor = !hasExplicitMockup && Boolean(maskUrl) && !isWhite;
 
   return (
     <div className="relative flex flex-col items-center justify-center p-4 select-none">
@@ -323,19 +331,36 @@ const FabricCanvas = forwardRef(function FabricCanvas(
       >
         {/* Layer 1: Garment Base Mockup with Dynamic Color Tinting */}
         <div
-          className="absolute inset-0 flex items-center justify-center pointer-events-none p-3 transition-colors duration-300"
-          style={{
-            color: garmentColorHex,
-          }}
+          className="absolute inset-0 flex items-center justify-center pointer-events-none p-3"
+          style={{ isolation: 'isolate' }}
         >
-          <img
-            src={mockupUrl}
-            alt="Garment Mockup"
-            className="w-full h-full object-contain filter drop-shadow-md select-none pointer-events-none"
-            style={{
-              color: garmentColorHex,
-            }}
-          />
+          <div className="relative w-full h-full flex items-center justify-center">
+            {/* Base Garment Mockup Photo */}
+            <img
+              src={mockupUrl}
+              alt="Garment Mockup"
+              className="w-full h-full object-contain filter drop-shadow-md select-none pointer-events-none transition-opacity duration-200"
+            />
+
+            {/* Dynamic Color Tint Overlay (Multiplies fabric area with chosen color, keeping skin, hair, and jeans natural) */}
+            {isDynamicColor && maskUrl && (
+              <div
+                className="absolute inset-0 pointer-events-none transition-colors duration-200"
+                style={{
+                  backgroundColor: garmentColorHex,
+                  mixBlendMode: 'multiply',
+                  WebkitMaskImage: `url("${maskUrl}")`,
+                  maskImage: `url("${maskUrl}")`,
+                  WebkitMaskSize: 'contain',
+                  maskSize: 'contain',
+                  WebkitMaskPosition: 'center',
+                  maskPosition: 'center',
+                  WebkitMaskRepeat: 'no-repeat',
+                  maskRepeat: 'no-repeat',
+                }}
+              />
+            )}
+          </div>
         </div>
 
         {/* Layer 2: Dashed Red Printable Safe Area Box */}
