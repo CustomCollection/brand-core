@@ -304,6 +304,16 @@ def process_user_generation_request(
         },
     )
 
+    # Extract and clean AI-guessed tags for search and recommendations
+    raw_tags = text_result.get("tags", [])
+    if isinstance(raw_tags, list):
+        clean_tags = [str(t).strip().lower() for t in raw_tags if str(t).strip()]
+    else:
+        clean_tags = []
+
+    if not clean_tags and refined_prompt:
+        clean_tags = [w.strip().lower() for w in refined_prompt.split() if len(w) > 2 and w.isalpha()][:5]
+
     # Record GeneratedArtwork
     artwork = GeneratedArtwork.objects.create(
         conversation=conversation,
@@ -312,6 +322,7 @@ def process_user_generation_request(
         session_key=session_key or "",
         image_url=final_image_url,
         prompt_used=refined_prompt,
+        tags=clean_tags,
         provider=image_result["provider"],
         model_name=image_result["model"],
         width=image_result["width"],

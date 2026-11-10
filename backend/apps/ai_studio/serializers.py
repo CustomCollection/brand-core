@@ -35,6 +35,7 @@ class GeneratedArtworkSerializer(serializers.ModelSerializer):
             "conversation",
             "image_url",
             "prompt_used",
+            "tags",
             "provider",
             "model_name",
             "width",

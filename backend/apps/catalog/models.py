@@ -80,6 +80,12 @@ class Category(TimeStampedModel):
         validators=[MinValueValidator(0)],
         help_text="Base plain garment price in INR",
     )
+    main_image = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Main showcase image (model wearing garment) displayed in category catalog / design selector",
+    )
     is_active = models.BooleanField(default=True, db_index=True, help_text="Whether this category can be designed")
     sort_order = models.PositiveIntegerField(default=0, help_text="Display priority in category selector")
 
@@ -171,8 +177,15 @@ class Category(TimeStampedModel):
     def __str__(self):
         return self.name
 
-    def get_mockup_for_placement(self, placement_code):
-        """Return the mockup URL for a specific placement code."""
+    def get_mockup_for_placement(self, placement_code, color=None):
+        """Return the mockup URL for a specific placement code, optionally checking color-specific mockups."""
+        if color:
+            cm = self.color_mockups.filter(color=color).first()
+            if cm:
+                url = cm.get_mockup_for_placement(placement_code)
+                if url:
+                    return url
+
         mapping = {
             "fr": self.front_mockup,
             "bk": self.back_mockup,
@@ -182,6 +195,83 @@ class Category(TimeStampedModel):
             "rs": self.right_sleeve_mockup,
         }
         return mapping.get(placement_code, self.front_mockup)
+
+
+class CategoryColorMockup(TimeStampedModel):
+    """
+    Placement mockup images specific to a category and color combination.
+    Allows admins to provide dedicated high-resolution mockup images for all 6 placements
+    (Front, Back, Left Pocket, Right Pocket, Left Sleeve, Right Sleeve) for each available color.
+    When a customer toggles colors in the design editor, the canvas and thumbnail views
+    seamlessly switch to these specific color mockups.
+    """
+
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.CASCADE,
+        related_name="color_mockups",
+    )
+    color = models.ForeignKey(
+        "products.Color",
+        on_delete=models.CASCADE,
+        related_name="category_mockups",
+    )
+    front_mockup = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Front placement (fr) image URL for this color",
+    )
+    back_mockup = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Back placement (bk) image URL for this color",
+    )
+    left_pocket_mockup = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Left pocket placement (lp) image URL for this color",
+    )
+    right_pocket_mockup = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Right pocket placement (rp) image URL for this color",
+    )
+    left_sleeve_mockup = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Left sleeve placement (ls) image URL for this color",
+    )
+    right_sleeve_mockup = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Right sleeve placement (rs) image URL for this color",
+    )
+
+    class Meta:
+        verbose_name = "category color mockup"
+        verbose_name_plural = "category color mockups"
+        unique_together = ("category", "color")
+        ordering = ["category", "color"]
+
+    def __str__(self):
+        return f"{self.category.name} — {self.color.name} (6 Placements)"
+
+    def get_mockup_for_placement(self, placement_code):
+        mapping = {
+            "fr": self.front_mockup,
+            "bk": self.back_mockup,
+            "lp": self.left_pocket_mockup,
+            "rp": self.right_pocket_mockup,
+            "ls": self.left_sleeve_mockup,
+            "rs": self.right_sleeve_mockup,
+        }
+        return mapping.get(placement_code, "")
 
 
 class CategoryPlacementConfig(TimeStampedModel):

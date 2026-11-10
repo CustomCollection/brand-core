@@ -33,8 +33,13 @@ export default function PlacementSidebar({
           const placementData = placementsState[item.code] || {};
           const hasArtwork = !!placementData.hasArtwork;
 
-          // Check if category has a custom mockup URL for this placement
-          const customMockup = category?.mockups?.[item.code];
+          // Check if category has a color-specific mockup URL for this placement, or fallback to category default
+          const colorIdStr = selectedColor?.id ? String(selectedColor.id) : null;
+          const colorMockupForPlacement =
+            (colorIdStr && category?.color_mockups?.[colorIdStr]?.mockups?.[item.code]) ||
+            (selectedColor?.name && category?.color_mockups?.[selectedColor.name]?.mockups?.[item.code]);
+
+          const customMockup = colorMockupForPlacement || category?.mockups?.[item.code];
           const mockupSrc = customMockup || item.defaultMockup;
 
           return (

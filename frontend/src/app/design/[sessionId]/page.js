@@ -53,8 +53,14 @@ export default function DesignEditorSessionPage({ params }) {
     print_area_height_pct: 52.0,
   };
 
-  // Active mockup URL
+  // Active mockup URL (Color-specific placement image first, then category fallback)
+  const colorIdStr = selectedColor?.id ? String(selectedColor.id) : null;
+  const colorMockupForActivePlacement =
+    (colorIdStr && category?.color_mockups?.[colorIdStr]?.mockups?.[activePlacement]) ||
+    (selectedColor?.name && category?.color_mockups?.[selectedColor.name]?.mockups?.[activePlacement]);
+
   const activeMockupUrl =
+    colorMockupForActivePlacement ||
     activePlacementConfig?.mockup_url ||
     category?.mockups?.[activePlacement] ||
     `/mockups/${activePlacement === 'fr' ? 'front' : activePlacement === 'bk' ? 'back' : activePlacement === 'lp' ? 'left_pocket' : activePlacement === 'rp' ? 'right_pocket' : activePlacement === 'ls' ? 'left_sleeve' : 'right_sleeve'}.svg`;

@@ -69,6 +69,7 @@ class CategoryListSerializer(serializers.ModelSerializer):
             "slug",
             "short_description",
             "base_price",
+            "main_image",
             "front_mockup",
             "back_mockup",
             "colors_count",
@@ -86,6 +87,7 @@ class CategoryDetailSerializer(serializers.ModelSerializer):
     printing_methods = PrintingMethodSerializer(many=True, read_only=True)
     placements = serializers.SerializerMethodField()
     mockups = serializers.SerializerMethodField()
+    color_mockups = serializers.SerializerMethodField()
 
     class Meta:
         model = Category
@@ -96,15 +98,42 @@ class CategoryDetailSerializer(serializers.ModelSerializer):
             "description",
             "short_description",
             "base_price",
+            "main_image",
             "sizes",
             "colors",
             "default_color",
             "printing_methods",
             "mockups",
+            "color_mockups",
             "placements",
             "default_print_width_inches",
             "default_print_height_inches",
         )
+
+    def get_color_mockups(self, obj):
+        """
+        Returns a dictionary keyed by both color ID and color name containing
+        the 6 placement mockup image URLs for each configured color.
+        """
+        result = {}
+        for cm in obj.color_mockups.select_related("color").all():
+            mockup_dict = {
+                "fr": cm.front_mockup or obj.front_mockup,
+                "bk": cm.back_mockup or obj.back_mockup,
+                "lp": cm.left_pocket_mockup or obj.left_pocket_mockup,
+                "rp": cm.right_pocket_mockup or obj.right_pocket_mockup,
+                "ls": cm.left_sleeve_mockup or obj.left_sleeve_mockup,
+                "rs": cm.right_sleeve_mockup or obj.right_sleeve_mockup,
+            }
+            entry = {
+                "color_id": cm.color.id,
+                "color_name": cm.color.name,
+                "hex_code": cm.color.hex_code,
+                "mockups": mockup_dict,
+            }
+            result[str(cm.color.id)] = entry
+            result[cm.color.name] = entry
+        return result
 
     def get_mockups(self, obj):
         return {

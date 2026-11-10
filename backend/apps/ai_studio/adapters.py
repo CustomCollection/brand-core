@@ -176,13 +176,18 @@ class CloudflareTextAdapter(BaseTextAdapter):
             "- SAFETY & COPYRIGHT TRANSLATION:\n"
             "  * If the user mentions trademarked characters (e.g. 'Spider-Man', 'Mickey', 'Nike'), DO NOT output the trademarked name, "
             "as it will be blocked by safety filters. Translate into an artistic original description "
-            "(e.g. 'dynamic comic-book arachnid hero in red and blue webbed suit').\n\n"
+            "(e.g. 'dynamic comic-book arachnid hero in red and blue webbed suit').\n"
+            "- SEARCH & RECOMMENDATION TAGS:\n"
+            "  * Generate 3 to 6 concise, lowercase search tags summarizing the subject, theme, style, and visual elements.\n"
+            "  * Example: for 'a tiger face with deep colors', tags should be [\"tiger\", \"tiger face\", \"feline\", \"wildlife\", \"vector\"].\n"
+            "  * Return them in a 'tags' list of strings in the JSON.\n\n"
             "--- OUTPUT FORMAT ---\n"
             "Respond ONLY with valid JSON in this exact structure:\n"
             "{\n"
             '  "intent": "chat" | "generate_image",\n'
             '  "assistant_reply": "<friendly concise message to user>",\n'
-            '  "refined_prompt": "<standalone prompt for FLUX.2 Klein 4B, or empty string if intent is chat>"\n'
+            '  "refined_prompt": "<standalone prompt for FLUX.2 Klein 4B, or empty string if intent is chat>",\n'
+            '  "tags": ["tag1", "tag2", "tag3"]\n'
             "}"
         )
 
@@ -241,6 +246,7 @@ class CloudflareTextAdapter(BaseTextAdapter):
         intent = "generate_image"
         assistant_reply = "Here is your custom design artwork!"
         refined_prompt = user_prompt
+        tags = []
 
         if raw_text:
             try:
@@ -253,6 +259,8 @@ class CloudflareTextAdapter(BaseTextAdapter):
                 intent = parsed.get("intent", "generate_image")
                 assistant_reply = parsed.get("assistant_reply", assistant_reply)
                 refined_prompt = parsed.get("refined_prompt", "")
+                if isinstance(parsed.get("tags"), list):
+                    tags = [str(t).strip().lower() for t in parsed["tags"] if str(t).strip()]
                 if intent == "generate_image" and not refined_prompt:
                     refined_prompt = user_prompt
             except Exception as e:
@@ -263,15 +271,18 @@ class CloudflareTextAdapter(BaseTextAdapter):
                     intent = "chat"
                     assistant_reply = "Hi there! What kind of custom apparel design would you like to create today?"
                     refined_prompt = ""
+                    tags = []
                 else:
                     intent = "generate_image"
                     assistant_reply = raw_text
                     refined_prompt = user_prompt
+                    tags = [w.strip().lower() for w in user_prompt.split() if len(w) > 2 and w.isalpha()][:5]
 
         return {
             "intent": intent,
             "refined_prompt": refined_prompt,
             "assistant_reply": assistant_reply,
+            "tags": tags,
             "provider": "cloudflare",
             "model": self.model,
         }
@@ -310,10 +321,14 @@ class MockDevTextAdapter(BaseTextAdapter):
             f"Optimized with {chosen_style} aesthetic for crisp garment printing."
         )
 
+        words = [w.strip().lower() for w in user_prompt.split() if len(w) > 2 and w.isalpha()]
+        tags = words[:5] or ["custom", "graphic", "apparel"]
+
         return {
             "intent": "generate_image",
             "refined_prompt": refined,
             "assistant_reply": reply,
+            "tags": tags,
             "provider": "dev_mock",
             "model": "rule-based-v1",
         }

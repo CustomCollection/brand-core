@@ -10,7 +10,20 @@ Includes:
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import Category, CategoryPlacementConfig, PrintingMethod, ProviderProductMapping
+from .models import Category, CategoryColorMockup, CategoryPlacementConfig, PrintingMethod, ProviderProductMapping
+
+
+class CategoryColorMockupInline(admin.StackedInline):
+    """Inline for managing the 6 placement mockup images for each available color."""
+
+    model = CategoryColorMockup
+    extra = 0
+    fields = (
+        "color",
+        ("front_mockup", "back_mockup"),
+        ("left_pocket_mockup", "right_pocket_mockup"),
+        ("left_sleeve_mockup", "right_sleeve_mockup"),
+    )
 
 
 class CategoryPlacementConfigInline(admin.TabularInline):
@@ -66,6 +79,7 @@ class CategoryAdmin(admin.ModelAdmin):
         "default_color",
         "is_active",
         "sort_order",
+        "main_preview",
         "front_preview",
         "created_at",
     )
@@ -78,7 +92,7 @@ class CategoryAdmin(admin.ModelAdmin):
     # Double-box multi-select as requested in reference image 2
     filter_horizontal = ("sizes", "colors", "printing_methods")
 
-    inlines = [CategoryPlacementConfigInline, ProviderProductMappingInline]
+    inlines = [CategoryColorMockupInline, CategoryPlacementConfigInline, ProviderProductMappingInline]
 
     fieldsets = (
         (
@@ -87,6 +101,7 @@ class CategoryAdmin(admin.ModelAdmin):
                 "fields": (
                     "name",
                     "slug",
+                    "main_image",
                     "short_description",
                     "description",
                     "base_price",
@@ -114,7 +129,7 @@ class CategoryAdmin(admin.ModelAdmin):
             },
         ),
         (
-            "The 6 Placement Mockup Images",
+            "Fallback Placement Mockup Images",
             {
                 "fields": (
                     ("front_mockup", "back_mockup"),
@@ -122,12 +137,22 @@ class CategoryAdmin(admin.ModelAdmin):
                     ("left_sleeve_mockup", "right_sleeve_mockup"),
                 ),
                 "description": (
-                    "Provide image URLs for the 6 garment placements (fr, bk, lp, rp, ls, rs). "
-                    "Fabric.js applies customer color tinting dynamically across these views."
+                    "Provide baseline image URLs for the 6 garment placements (fr, bk, lp, rp, ls, rs). "
+                    "For color-specific images, use the 'Category Color Mockups' section below."
                 ),
             },
         ),
     )
+
+    def main_preview(self, obj):
+        if obj.main_image:
+            return format_html(
+                '<img src="{}" style="max-height: 50px; max-width: 50px; border-radius: 4px; object-fit: contain;" />',
+                obj.main_image,
+            )
+        return "No main image"
+
+    main_preview.short_description = "Main Image"
 
     def front_preview(self, obj):
         if obj.front_mockup:

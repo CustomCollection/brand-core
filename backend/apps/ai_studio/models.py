@@ -242,6 +242,11 @@ class GeneratedArtwork(TimeStampedModel):
     session_key = models.CharField(max_length=64, blank=True, default="")
     image_url = models.URLField(max_length=500, help_text="Stored image URL (Cloudinary / S3)")
     prompt_used = models.TextField()
+    tags = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="AI-inferred tags for search and recommendations (e.g. ['tiger', 'tiger face', 'wildlife'])",
+    )
     provider = models.CharField(max_length=50, blank=True, default="")
     model_name = models.CharField(max_length=100, blank=True, default="")
     width = models.PositiveIntegerField(default=1024)

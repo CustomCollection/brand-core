@@ -85,7 +85,7 @@ export default function DesignHubPage() {
                   {/* Mockup Preview Area */}
                   <div className="relative aspect-square w-full rounded-2xl bg-neutral-100 dark:bg-neutral-800 overflow-hidden flex items-center justify-center p-6 mb-5">
                     <img
-                      src={cat.front_mockup || '/mockups/front.svg'}
+                      src={cat.main_image || cat.front_mockup || '/mockups/front.svg'}
                       alt={cat.name}
                       className="w-full h-full object-contain filter drop-shadow-md group-hover:scale-105 transition-transform duration-300"
                     />
