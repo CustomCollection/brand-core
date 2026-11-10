@@ -2,13 +2,21 @@
 Views and API endpoints for AI Design Workspace.
 """
 
+import logging
+import time
+from django.conf import settings
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import permissions, status
 from rest_framework.parsers import FormParser, MultiPartParser, JSONParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.generics import ListCreateAPIView, RetrieveDestroyAPIView, ListAPIView
+from rest_framework.generics import RetrieveDestroyAPIView, ListAPIView
+import razorpay
 
-from .models import AIConversation, GeneratedArtwork, TokenPackage
+from apps.payments.services import get_razorpay_client
+
+from .models import AIConversation, AIMessage, GeneratedArtwork, TokenPackage
 from .serializers import (
     AIConversationDetailSerializer,
     AIConversationListSerializer,
@@ -19,6 +27,8 @@ from .serializers import (
     UserTokenAccountSerializer,
 )
 from .services import get_or_create_token_account, process_user_generation_request
+
+logger = logging.getLogger(__name__)
 
 
 def _get_user_or_session(request):
@@ -79,8 +89,8 @@ class ConversationDetailView(RetrieveDestroyAPIView):
 class SendMessageView(APIView):
     """
     Sends a message in the conversational design thread.
-    Triggers Text LLM + Image diffusion model fallback chains, saves the generated artwork,
-    and deducts 1 token.
+    Triggers Text LLM + Image diffusion model pipeline, saves generated artwork,
+    and handles token deduction. Always returns HTTP 200 with friendly feedback.
     """
 
     parser_classes = [MultiPartParser, FormParser, JSONParser]
@@ -127,12 +137,31 @@ class SendMessageView(APIView):
                 },
                 status=status.HTTP_200_OK,
             )
-        except ValueError as ve:
-            return Response({"error": str(ve)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
+            logger.error(f"SendMessageView unhandled exception: {e}", exc_info=True)
+            # Create a friendly assistant message so user sees helpful advice in chat rather than a 500 error
+            assistant_msg = AIMessage.objects.create(
+                conversation=conversation,
+                role=AIMessage.Role.ASSISTANT,
+                content="We encountered a temporary connection issue processing your design request. Please try again!",
+                generated_image_url="",
+                generation_metadata={"error": str(e), "tokens_deducted": 0},
+            )
+            account = get_or_create_token_account(user=user, session_key=session_key)
             return Response(
-                {"error": f"AI generation failed: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                {
+                    "user_message": {
+                        "id": f"err-{int(time.time())}",
+                        "role": "user",
+                        "content": prompt,
+                        "reference_image_url": ref_url,
+                        "created_at": timezone.now().isoformat(),
+                    },
+                    "assistant_message": AIMessageSerializer(assistant_msg).data,
+                    "artwork": None,
+                    "tokens_remaining": account.available_tokens,
+                },
+                status=status.HTTP_200_OK,
             )
 
 
@@ -176,3 +205,111 @@ class TokenPackagesView(ListAPIView):
 
     def get_queryset(self):
         return TokenPackage.objects.filter(is_active=True).order_by("sort_order", "price")
+
+
+class TokenCreateOrderView(APIView):
+    """
+    Creates a Razorpay order for purchasing a TokenPackage.
+    """
+
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        package_id = request.data.get("package_id")
+        if not package_id:
+            return Response(
+                {"error": "package_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        package = get_object_or_404(TokenPackage, id=package_id, is_active=True)
+        user, session_key = _get_user_or_session(request)
+
+        amount_paise = int(package.price * 100)
+        client = get_razorpay_client()
+
+        receipt = f"token_pkg_{package.id}_{int(time.time())}"
+        user_identifier = user.email if user else f"guest_{session_key[:8]}"
+
+        try:
+            razorpay_order = client.order.create({
+                "amount": amount_paise,
+                "currency": "INR",
+                "receipt": receipt,
+                "notes": {
+                    "package_id": str(package.id),
+                    "package_name": package.name,
+                    "tokens": str(package.tokens),
+                    "user_identifier": user_identifier,
+                },
+            })
+
+            return Response({
+                "razorpay_order_id": razorpay_order["id"],
+                "razorpay_key_id": settings.RAZORPAY_KEY_ID,
+                "amount": amount_paise,
+                "currency": "INR",
+                "package": TokenPackageSerializer(package).data,
+            }, status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Failed to create Razorpay token order: {e}")
+            return Response(
+                {"error": f"Failed to initiate payment: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
+class TokenVerifyPaymentView(APIView):
+    """
+    Verifies Razorpay payment signature and credits purchased tokens to UserTokenAccount.
+    """
+
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        package_id = request.data.get("package_id")
+        razorpay_order_id = request.data.get("razorpay_order_id")
+        razorpay_payment_id = request.data.get("razorpay_payment_id")
+        razorpay_signature = request.data.get("razorpay_signature")
+
+        if not all([package_id, razorpay_order_id, razorpay_payment_id, razorpay_signature]):
+            return Response(
+                {"error": "Missing required payment verification parameters."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        package = get_object_or_404(TokenPackage, id=package_id, is_active=True)
+        client = get_razorpay_client()
+
+        try:
+            client.utility.verify_payment_signature({
+                "razorpay_order_id": razorpay_order_id,
+                "razorpay_payment_id": razorpay_payment_id,
+                "razorpay_signature": razorpay_signature,
+            })
+        except razorpay.errors.SignatureVerificationError:
+            logger.warning(f"Razorpay signature verification failed for order {razorpay_order_id}")
+            return Response(
+                {"error": "Payment verification failed. Invalid signature."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Payment verified successfully! Credit purchased tokens to the user's account
+        user, session_key = _get_user_or_session(request)
+        account = get_or_create_token_account(user=user, session_key=session_key)
+
+        account.purchased_tokens += package.tokens
+        account.save(update_fields=["purchased_tokens", "updated_at"])
+
+        logger.info(
+            f"Successfully credited {package.tokens} tokens to "
+            f"{user.email if user else f'guest({session_key[:8]})'}. "
+            f"Total available: {account.available_tokens}"
+        )
+
+        return Response({
+            "success": True,
+            "message": f"Successfully added {package.tokens} design tokens to your account!",
+            "tokens_added": package.tokens,
+            "account": UserTokenAccountSerializer(account).data,
+        }, status=status.HTTP_200_OK)

@@ -10,6 +10,7 @@ Handles:
 """
 
 import io
+import logging
 import time
 import cloudinary.uploader
 from django.core.files.storage import default_storage
@@ -18,6 +19,7 @@ from django.utils import timezone
 from .adapters import AIServicePipeline
 from .models import AIConversation, AIMessage, GeneratedArtwork, UserTokenAccount
 
+logger = logging.getLogger(__name__)
 
 pipeline = AIServicePipeline()
 
@@ -72,6 +74,52 @@ def upload_generated_artwork(image_bytes, prompt):
         return default_storage.url(file_path)
 
 
+def _should_allow_background(user_prompt, refined_prompt):
+    """
+    Determines if the user explicitly requested a full background/scene rather than
+    an isolated transparent sticker cutout.
+    """
+    user_lower = (user_prompt or "").lower()
+    refined_lower = (refined_prompt or "").lower()
+
+    # Negative indicators (explicitly requesting transparency or isolation)
+    negative_cues = [
+        "no background",
+        "without background",
+        "transparent",
+        "transparent background",
+        "remove background",
+        "zero background",
+        "cutout",
+    ]
+    if any(neg in user_lower for neg in negative_cues):
+        return False
+
+    # Positive indicators for scenes/backgrounds
+    positive_cues = [
+        "sea background",
+        "ocean background",
+        "beach background",
+        "nature background",
+        "proper background",
+        "full background",
+        "with background",
+        "landscape background",
+        "sunset background",
+        "scenery",
+        "unlike a sticker",
+        "not a sticker",
+    ]
+    if any(cue in user_lower for cue in positive_cues):
+        return True
+
+    # General background check if user explicitly mentioned "background" positively
+    if "background" in user_lower and not any(neg in user_lower for neg in negative_cues):
+        return True
+
+    return False
+
+
 def process_user_generation_request(
     conversation,
     user_prompt,
@@ -92,9 +140,9 @@ def process_user_generation_request(
     6. If intent is 'generate_image':
        - Verify token account (must have >= 1 token).
        - Call diffusion model (FLUX.2 Klein 4B) with latest artwork context.
-       - Auto-transparentize background for DTG/DTF printing.
+       - Auto-transparentize background for DTG/DTF printing UNLESS user requested background.
        - Upload to Cloudinary.
-       - Deduct 1 token.
+       - Deduct 1 token (free daily first, then purchased).
        - Save assistant message & GeneratedArtwork.
     """
     start_time = time.time()
@@ -119,14 +167,32 @@ def process_user_generation_request(
     latest_artwork_url = latest_artwork.image_url if latest_artwork else None
     latest_artwork_prompt = latest_artwork.prompt_used if latest_artwork else None
 
-    # 4. Text LLM Intent Classification & Prompt Synthesis
-    text_result = pipeline.execute_text_generation(
-        user_prompt=user_prompt,
-        conversation_history=history,
-        reference_image_url=ref_image_url,
-        latest_artwork_url=latest_artwork_url,
-        latest_artwork_prompt=latest_artwork_prompt,
-    )
+    # 4. Text LLM Intent Classification & Prompt Synthesis (with bulletproof error safety)
+    try:
+        text_result = pipeline.execute_text_generation(
+            user_prompt=user_prompt,
+            conversation_history=history,
+            reference_image_url=ref_image_url,
+            latest_artwork_url=latest_artwork_url,
+            latest_artwork_prompt=latest_artwork_prompt,
+        )
+    except Exception as e:
+        logger.error(f"Text LLM generation failed: {e}")
+        # Never crash with 500: return polite assistant bubble with 0 tokens deducted
+        assistant_msg = AIMessage.objects.create(
+            conversation=conversation,
+            role=AIMessage.Role.ASSISTANT,
+            content="I apologize, but I encountered a brief connection delay with the AI service. Please try submitting your design prompt again!",
+            generated_image_url="",
+            generation_metadata={"error": str(e), "tokens_deducted": 0},
+        )
+        conversation.save(update_fields=["updated_at"])
+        return {
+            "user_message": user_msg,
+            "assistant_message": assistant_msg,
+            "artwork": None,
+            "tokens_remaining": token_account.available_tokens,
+        }
 
     intent = text_result.get("intent", "generate_image")
     assistant_reply = text_result.get("assistant_reply", "How can I help you design today?")
@@ -160,7 +226,7 @@ def process_user_generation_request(
     # CASE B: INTENT IS GENERATE IMAGE
     # =========================================================================
     if token_account.available_tokens < 1:
-        error_msg = "You have used all 5 free daily design tokens. Your tokens will automatically replenish at midnight (00:00 IST)."
+        error_msg = "You have used all available design tokens. You can buy more tokens anytime or wait for 5 free tokens replenishing at midnight (00:00 IST)."
         assistant_msg = AIMessage.objects.create(
             conversation=conversation,
             role=AIMessage.Role.ASSISTANT,
@@ -175,11 +241,15 @@ def process_user_generation_request(
             "tokens_remaining": token_account.available_tokens,
         }
 
+    # Check if user requested an environmental background scene
+    allow_background = _should_allow_background(user_prompt, refined_prompt)
+
     # Attempt image generation with graceful error handling
     try:
         image_result = pipeline.execute_image_generation(
             prompt=refined_prompt,
             reference_image_url=ref_image_url or latest_artwork_url,
+            allow_background=allow_background,
         )
     except Exception as e:
         err_str = str(e)
@@ -191,7 +261,7 @@ def process_user_generation_request(
             )
         else:
             friendly_reply = (
-                "We encountered a temporary issue generating this artwork. Please try rephrasing your design request."
+                "We encountered a temporary connection issue while generating this image. Please try again in a few moments."
             )
 
         assistant_msg = AIMessage.objects.create(
@@ -201,6 +271,7 @@ def process_user_generation_request(
             generated_image_url="",
             generation_metadata={"error": err_str, "tokens_deducted": 0},
         )
+        conversation.save(update_fields=["updated_at"])
         return {
             "user_message": user_msg,
             "assistant_message": assistant_msg,
@@ -208,7 +279,7 @@ def process_user_generation_request(
             "tokens_remaining": token_account.available_tokens,
         }
 
-    # Upload transparent artwork to Cloudinary
+    # Upload artwork to Cloudinary
     final_image_url = upload_generated_artwork(
         image_bytes=image_result["image_bytes"],
         prompt=refined_prompt,
@@ -223,6 +294,7 @@ def process_user_generation_request(
         generated_image_url=final_image_url,
         generation_metadata={
             "prompt_used": refined_prompt,
+            "allow_background": allow_background,
             "text_provider": text_result["provider"],
             "text_model": text_result["model"],
             "image_provider": image_result["provider"],
@@ -246,7 +318,7 @@ def process_user_generation_request(
         height=image_result["height"],
     )
 
-    # Deduct 1 token
+    # Deduct 1 token (deducts from daily_free_tokens first, then purchased_tokens)
     token_account.deduct_token()
 
     # Update conversation stats

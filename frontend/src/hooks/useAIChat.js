@@ -202,15 +202,8 @@ export default function useAIChat(initialChatId = null) {
         };
       });
 
-      // Update token balance
-      if (typeof res.tokens_remaining === 'number') {
-        setTokenBalance((prev) => ({
-          ...prev,
-          available_tokens: res.tokens_remaining,
-        }));
-      } else {
-        fetchTokenBalance();
-      }
+      // Refresh token balance (both free daily and purchased)
+      fetchTokenBalance();
 
       // Refresh chat list to update titles/previews
       fetchConversations();

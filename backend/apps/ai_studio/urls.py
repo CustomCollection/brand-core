@@ -10,7 +10,9 @@ from .views import (
     ConversationListCreateView,
     SendMessageView,
     TokenBalanceView,
+    TokenCreateOrderView,
     TokenPackagesView,
+    TokenVerifyPaymentView,
 )
 
 app_name = "ai_studio"
@@ -22,4 +24,6 @@ urlpatterns = [
     path("artworks/<uuid:id>/", ArtworkDeleteView.as_view(), name="artwork-delete"),
     path("tokens/balance/", TokenBalanceView.as_view(), name="token-balance"),
     path("tokens/packages/", TokenPackagesView.as_view(), name="token-packages"),
+    path("tokens/create-order/", TokenCreateOrderView.as_view(), name="token-create-order"),
+    path("tokens/verify-payment/", TokenVerifyPaymentView.as_view(), name="token-verify-payment"),
 ]

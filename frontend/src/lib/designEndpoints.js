@@ -37,6 +37,8 @@ export const DESIGN_ENDPOINTS = {
     ARTWORK_DELETE: (id) => `/ai-studio/artworks/${id}/`,
     TOKEN_BALANCE: '/ai-studio/tokens/balance/',
     TOKEN_PACKAGES: '/ai-studio/tokens/packages/',
+    CREATE_TOKEN_ORDER: '/ai-studio/tokens/create-order/',
+    VERIFY_TOKEN_PAYMENT: '/ai-studio/tokens/verify-payment/',
   },
 
   // Fulfillment & Tracking (Phase 5)

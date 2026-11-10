@@ -16,8 +16,14 @@ import {
   Maximize2,
   Shirt,
   Info,
+  CreditCard,
+  ShieldCheck,
+  Zap,
 } from 'lucide-react';
 import useAIChat from '@/hooks/useAIChat';
+import { useToast } from '@/components/ui/Toast';
+import { apiGet, apiPost } from '@/lib/api';
+import { DESIGN_ENDPOINTS } from '@/lib/designEndpoints';
 import { cn } from '@/lib/utils';
 
 export default function AIDesignDrawer({
@@ -27,6 +33,7 @@ export default function AIDesignDrawer({
   placementLabel = 'Front',
   onUseArtwork, // Callback when user clicks 'Use It'
 }) {
+  const toast = useToast();
   const {
     conversations,
     activeChatId,
@@ -41,6 +48,7 @@ export default function AIDesignDrawer({
     deleteChat,
     deleteArtwork,
     sendMessage,
+    refreshTokenBalance,
   } = useAIChat();
 
   const [promptInput, setPromptInput] = useState('');
@@ -48,6 +56,12 @@ export default function AIDesignDrawer({
   const [referencePreviewUrl, setReferencePreviewUrl] = useState('');
   const [selectedImagePreview, setSelectedImagePreview] = useState(null);
   const [usedArtworkId, setUsedArtworkId] = useState(null);
+
+  // Buy Tokens Modal State
+  const [isBuyTokensModalOpen, setIsBuyTokensModalOpen] = useState(false);
+  const [tokenPackages, setTokenPackages] = useState([]);
+  const [isLoadingPackages, setIsLoadingPackages] = useState(false);
+  const [purchasingPackageId, setPurchasingPackageId] = useState(null);
 
   const fileInputRef = useRef(null);
   const chatScrollRef = useRef(null);
@@ -59,13 +73,100 @@ export default function AIDesignDrawer({
     }
   }, [activeConversation?.messages, isGenerating]);
 
+  // Load Razorpay JS SDK dynamically
+  const loadRazorpaySDK = () => {
+    return new Promise((resolve) => {
+      if (typeof window !== 'undefined' && window.Razorpay) {
+        resolve(true);
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+  };
+
+  // Open Buy Tokens modal & load active packages
+  const handleOpenBuyTokens = async () => {
+    setIsBuyTokensModalOpen(true);
+    setIsLoadingPackages(true);
+    try {
+      const data = await apiGet(DESIGN_ENDPOINTS.AI_STUDIO.TOKEN_PACKAGES);
+      const list = Array.isArray(data?.results) ? data.results : Array.isArray(data) ? data : [];
+      setTokenPackages(list);
+    } catch (err) {
+      toast.error('Failed to load token packages. Please try again.');
+    } finally {
+      setIsLoadingPackages(false);
+    }
+  };
+
+  // Handle Razorpay checkout for token pack
+  const handleBuyPackage = async (pkg) => {
+    setPurchasingPackageId(pkg.id);
+    try {
+      const isLoaded = await loadRazorpaySDK();
+      if (!isLoaded) {
+        toast.error('Could not load Razorpay payment gateway. Please check your internet connection.');
+        setPurchasingPackageId(null);
+        return;
+      }
+
+      const orderData = await apiPost(DESIGN_ENDPOINTS.AI_STUDIO.CREATE_TOKEN_ORDER, {
+        package_id: pkg.id,
+      });
+
+      const rzp = new window.Razorpay({
+        key: orderData.razorpay_key_id || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+        amount: orderData.amount,
+        currency: orderData.currency || 'INR',
+        name: 'CustomCollection',
+        description: `Purchase ${pkg.name} (${pkg.tokens} AI Tokens)`,
+        order_id: orderData.razorpay_order_id,
+        handler: async (response) => {
+          try {
+            const verifyRes = await apiPost(DESIGN_ENDPOINTS.AI_STUDIO.VERIFY_TOKEN_PAYMENT, {
+              package_id: pkg.id,
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            });
+            toast.success(verifyRes.message || `Added ${pkg.tokens} tokens to your account!`);
+            setIsBuyTokensModalOpen(false);
+            if (refreshTokenBalance) {
+              refreshTokenBalance();
+            }
+          } catch (err) {
+            toast.error(err.message || 'Payment verification failed. Please contact support.');
+          } finally {
+            setPurchasingPackageId(null);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setPurchasingPackageId(null);
+          },
+        },
+        theme: { color: '#f97316' },
+      });
+
+      rzp.open();
+    } catch (err) {
+      toast.error(err.message || 'Failed to initiate token purchase.');
+      setPurchasingPackageId(null);
+    }
+  };
+
   // Handle reference file pick (single reference image rule)
   const handleReferencePick = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (file.size > 15 * 1024 * 1024) {
-      alert('Reference image size must be under 15MB.');
+      toast.error('Reference image size must be under 15MB.');
       return;
     }
 
@@ -99,7 +200,7 @@ export default function AIDesignDrawer({
     try {
       await sendMessage(currentPrompt, currentRefFile);
     } catch (err) {
-      // Error is captured in useAIChat
+      // Error is captured and displayed in useAIChat
     }
   };
 
@@ -108,6 +209,7 @@ export default function AIDesignDrawer({
     if (!artwork?.image_url) return;
     setUsedArtworkId(artwork.id);
     onUseArtwork(artwork.image_url, artwork.width || 1024, artwork.height || 1024);
+    toast.success(`Artwork applied to ${placementLabel} placement!`);
     setTimeout(() => {
       setUsedArtworkId(null);
     }, 2500);
@@ -141,21 +243,40 @@ export default function AIDesignDrawer({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Daily Token Balance Badge */}
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200 text-xs font-bold">
-              <Coins className="w-4 h-4 text-amber-500" />
-              <span>{tokenBalance.available_tokens} Tokens</span>
-              <span className="text-[10px] text-amber-600/80 dark:text-amber-400/80 font-normal">
-                (5 free daily)
-              </span>
+          <div className="flex items-center gap-2.5">
+            {/* Daily Free Tokens Counter */}
+            <div
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200 text-xs font-bold"
+              title="Daily free tokens replenish to 5 daily at midnight IST"
+            >
+              <Coins className="w-3.5 h-3.5 text-amber-500" />
+              <span>{tokenBalance?.daily_free_tokens ?? 5} / 5 Free</span>
             </div>
 
-            {/* Close Button */}
+            {/* Purchased Tokens Counter */}
+            <div
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 text-xs font-bold"
+              title="Purchased tokens never expire and are consumed after daily free tokens reach zero"
+            >
+              <Zap className="w-3.5 h-3.5 text-emerald-500" />
+              <span>{tokenBalance?.purchased_tokens ?? 0} Paid</span>
+            </div>
+
+            {/* Buy Tokens Button */}
+            <button
+              type="button"
+              onClick={handleOpenBuyTokens}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white text-xs font-bold shadow-xs hover:shadow transition-all cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Buy Tokens</span>
+            </button>
+
+            {/* Close Drawer Button */}
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+              className="p-2 rounded-xl text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer ml-1"
             >
               <X className="w-5 h-5" />
             </button>
@@ -330,7 +451,7 @@ export default function AIDesignDrawer({
                         {/* Action Bar with 'Use It' Button */}
                         <div className="mt-3 flex items-center justify-between gap-3">
                           <div className="text-[11px] text-neutral-400">
-                            Transparent Print Graphic
+                            Print-Ready Graphic (300 DPI)
                           </div>
 
                           {/* "USE IT" BUTTON */}
@@ -465,7 +586,7 @@ export default function AIDesignDrawer({
               {/* Footer Guidance Note */}
               <div className="mt-2 flex items-center justify-between text-[10px] text-neutral-400 px-1">
                 <span>1 Generation = 1 Token • Max 1 reference image</span>
-                <span>Replenishes to 5 tokens daily at 00:00 IST</span>
+                <span>Replenishes to 5 free tokens daily at 00:00 IST</span>
               </div>
             </div>
           </div>
@@ -491,6 +612,129 @@ export default function AIDesignDrawer({
             >
               <X className="w-4 h-4" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Buy Tokens Modal */}
+      {isBuyTokensModalOpen && (
+        <div className="fixed inset-0 z-60 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative animate-in zoom-in-95 duration-200">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-4 border-b border-neutral-100 dark:border-neutral-800">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-orange-100 dark:bg-orange-950/60 text-orange-600">
+                  <Coins className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-neutral-900 dark:text-neutral-100">
+                    Buy Design Tokens
+                  </h3>
+                  <p className="text-xs text-neutral-500">
+                    Purchased tokens never expire &amp; roll over forever
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsBuyTokensModalOpen(false)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Current Balance Summary */}
+            <div className="my-4 p-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 flex items-center justify-between text-xs">
+              <span className="text-neutral-600 dark:text-neutral-400">Your Current Balance:</span>
+              <div className="flex items-center gap-2 font-bold">
+                <span className="text-amber-600 dark:text-amber-400">
+                  {tokenBalance?.daily_free_tokens ?? 5} / 5 Free today
+                </span>
+                <span className="text-neutral-300 dark:text-neutral-600">•</span>
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  {tokenBalance?.purchased_tokens ?? 0} Paid tokens
+                </span>
+              </div>
+            </div>
+
+            {/* Token Packages List */}
+            {isLoadingPackages ? (
+              <div className="py-12 flex flex-col items-center justify-center gap-2 text-neutral-400">
+                <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
+                <span className="text-xs">Loading available packages...</span>
+              </div>
+            ) : (
+              <div className="space-y-3 my-4">
+                {tokenPackages.map((pkg) => {
+                  const isProcessing = purchasingPackageId === pkg.id;
+                  const perTokenPrice = Math.round(Number(pkg.price) / pkg.tokens);
+                  return (
+                    <div
+                      key={pkg.id}
+                      className={cn(
+                        'relative p-4 rounded-xl border transition-all flex items-center justify-between',
+                        pkg.badge_text
+                          ? 'border-orange-500/60 bg-orange-50/20 dark:bg-orange-950/20 shadow-xs'
+                          : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-850'
+                      )}
+                    >
+                      {pkg.badge_text && (
+                        <span className="absolute -top-2.5 right-4 px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-extrabold uppercase tracking-wider shadow-xs">
+                          {pkg.badge_text}
+                        </span>
+                      )}
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-sm font-extrabold text-neutral-900 dark:text-neutral-100">
+                            {pkg.name}
+                          </h4>
+                        </div>
+                        <p className="text-xs text-neutral-500 mt-0.5">
+                          {pkg.tokens} AI Generation {pkg.tokens === 1 ? 'Token' : 'Tokens'} • ₹{perTokenPrice}/token
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <div className="text-right">
+                          <div className="text-base font-black text-neutral-900 dark:text-neutral-100">
+                            ₹{Number(pkg.price).toFixed(0)}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={purchasingPackageId !== null}
+                          onClick={() => handleBuyPackage(pkg)}
+                          className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                        >
+                          {isProcessing ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Opening...</span>
+                            </>
+                          ) : (
+                            <>
+                              <CreditCard className="w-3.5 h-3.5" />
+                              <span>Buy Now</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Footer Trust & Notes */}
+            <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-between text-[11px] text-neutral-400">
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                <span>Secured by Razorpay • UPI, Cards &amp; NetBanking</span>
+              </div>
+              <span>Instant activation</span>
+            </div>
           </div>
         </div>
       )}
