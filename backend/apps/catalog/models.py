@@ -80,7 +80,22 @@ class Category(TimeStampedModel):
         validators=[MinValueValidator(0)],
         help_text="Base plain garment price in INR",
     )
-    main_image = models.URLField(
+    sku_prefix = models.CharField(
+        max_length=30,
+        blank=True,
+        default="",
+        help_text="Qikink blank SKU prefix (e.g. MRnHs, UOsMRnHs, MRnSl, MRnFs, WRnHs)",
+    )
+    has_model = models.BooleanField(
+        default=False,
+        help_text="True if garment mockups include a static human model base layer",
+    )
+    color_overrides = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Per-color metadata keyed by color name: {swatch_hex, canvas_hex, qikink_color_code}",
+    )
+    main_image = models.CharField(
         max_length=500,
         blank=True,
         default="",
@@ -118,37 +133,37 @@ class Category(TimeStampedModel):
     )
 
     # Placement Mockup Images (The 6 placements for this garment style)
-    front_mockup = models.URLField(
+    front_mockup = models.CharField(
         max_length=500,
         blank=True,
         default="",
         help_text="Front placement (fr) base mockup image URL",
     )
-    back_mockup = models.URLField(
+    back_mockup = models.CharField(
         max_length=500,
         blank=True,
         default="",
         help_text="Back placement (bk) base mockup image URL",
     )
-    left_pocket_mockup = models.URLField(
+    left_pocket_mockup = models.CharField(
         max_length=500,
         blank=True,
         default="",
         help_text="Left pocket placement (lp) base mockup image URL",
     )
-    right_pocket_mockup = models.URLField(
+    right_pocket_mockup = models.CharField(
         max_length=500,
         blank=True,
         default="",
         help_text="Right pocket placement (rp) base mockup image URL",
     )
-    left_sleeve_mockup = models.URLField(
+    left_sleeve_mockup = models.CharField(
         max_length=500,
         blank=True,
         default="",
         help_text="Left sleeve/shoulder placement (ls) base mockup image URL",
     )
-    right_sleeve_mockup = models.URLField(
+    right_sleeve_mockup = models.CharField(
         max_length=500,
         blank=True,
         default="",
@@ -156,37 +171,37 @@ class Category(TimeStampedModel):
     )
 
     # Optional 6 Fabric Masks for Dynamic Color Tinting
-    front_mask = models.URLField(
+    front_mask = models.CharField(
         max_length=500,
         blank=True,
         default="",
         help_text="Front placement (fr) fabric mask URL for dynamic color tinting",
     )
-    back_mask = models.URLField(
+    back_mask = models.CharField(
         max_length=500,
         blank=True,
         default="",
         help_text="Back placement (bk) fabric mask URL for dynamic color tinting",
     )
-    left_pocket_mask = models.URLField(
+    left_pocket_mask = models.CharField(
         max_length=500,
         blank=True,
         default="",
         help_text="Left pocket placement (lp) fabric mask URL for dynamic color tinting",
     )
-    right_pocket_mask = models.URLField(
+    right_pocket_mask = models.CharField(
         max_length=500,
         blank=True,
         default="",
         help_text="Right pocket placement (rp) fabric mask URL for dynamic color tinting",
     )
-    left_sleeve_mask = models.URLField(
+    left_sleeve_mask = models.CharField(
         max_length=500,
         blank=True,
         default="",
         help_text="Left sleeve placement (ls) fabric mask URL for dynamic color tinting",
     )
-    right_sleeve_mask = models.URLField(
+    right_sleeve_mask = models.CharField(
         max_length=500,
         blank=True,
         default="",
@@ -398,6 +413,32 @@ class CategoryPlacementConfig(TimeStampedModel):
         default="",
         help_text="Optional custom mockup URL overriding Category default for this placement",
     )
+    mask_url = models.CharField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Extracted garment silhouette mask PNG path/URL",
+    )
+    shadow_url = models.CharField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Extracted garment shadow PNG path/URL for multiply blending",
+    )
+    highlight_url = models.CharField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Extracted garment highlight PNG path/URL for screen blending",
+    )
+    base_url = models.CharField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Optional static human model base PNG path/URL",
+    )
+    canvas_width = models.PositiveIntegerField(default=1200)
+    canvas_height = models.PositiveIntegerField(default=1200)
 
     class Meta:
         verbose_name = "category placement configuration"

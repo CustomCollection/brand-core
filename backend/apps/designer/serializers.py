@@ -47,6 +47,8 @@ class DesignSessionSerializer(serializers.ModelSerializer):
             "id",
             "title",
             "status",
+            "is_saved",
+            "preview_thumbnail_url",
             "category",
             "category_detail",
             "selected_color",
@@ -59,6 +61,77 @@ class DesignSessionSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
+
+
+class SavedDesignListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for 'Your Saved Designs' grid."""
+
+    category_name = serializers.CharField(source="category.name", read_only=True)
+    category_slug = serializers.CharField(source="category.slug", read_only=True)
+    sku_prefix = serializers.CharField(source="category.sku_prefix", read_only=True)
+    base_price = serializers.DecimalField(
+        source="category.base_price", max_digits=10, decimal_places=2, read_only=True
+    )
+    category_main_image = serializers.CharField(source="category.main_image", read_only=True)
+    front_layers = serializers.SerializerMethodField()
+    selected_color_detail = ColorCatalogSerializer(source="selected_color", read_only=True)
+    selected_size_detail = SizeCatalogSerializer(source="selected_size", read_only=True)
+    active_placements_count = serializers.SerializerMethodField()
+    active_placements = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DesignSession
+        fields = (
+            "id",
+            "title",
+            "status",
+            "is_saved",
+            "preview_thumbnail_url",
+            "category",
+            "category_name",
+            "category_slug",
+            "sku_prefix",
+            "base_price",
+            "category_main_image",
+            "front_layers",
+            "selected_color_detail",
+            "selected_size_detail",
+            "active_placements_count",
+            "active_placements",
+            "created_at",
+            "updated_at",
+        )
+
+    def get_front_layers(self, obj):
+        fr_cfg = next(
+            (pc for pc in obj.category.placement_configs.all() if pc.placement == "fr"),
+            None,
+        )
+        if not fr_cfg:
+            return None
+        return {
+            "mask": fr_cfg.mask_url,
+            "shadow": fr_cfg.shadow_url,
+            "highlight": fr_cfg.highlight_url,
+            "base": fr_cfg.base_url,
+        }
+
+    def get_active_placements_count(self, obj):
+        return sum(1 for p in obj.placements.all() if p.has_artwork)
+
+    def get_active_placements(self, obj):
+        return [
+            {
+                "placement": p.placement,
+                "placement_label": p.get_placement_display(),
+                "width_inches": float(p.width_inches or 0),
+                "height_inches": float(p.height_inches or 0),
+                "dpi": p.dpi,
+                "preview_mockup_url": p.preview_mockup_url,
+            }
+            for p in obj.placements.all()
+            if p.has_artwork
+        ]
 
 
 class SavePlacementDataSerializer(serializers.Serializer):
@@ -75,7 +148,8 @@ class SavePlacementDataSerializer(serializers.Serializer):
 
 
 class SaveDesignSessionSerializer(serializers.Serializer):
-    title = serializers.CharField(required=False, max_length=200)
+    title = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    preview_thumbnail_url = serializers.CharField(required=False, allow_blank=True, max_length=500)
     selected_color = serializers.PrimaryKeyRelatedField(
         queryset=Color.objects.all(), required=False, allow_null=True
     )

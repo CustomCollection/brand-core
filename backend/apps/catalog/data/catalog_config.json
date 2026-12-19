@@ -1,0 +1,1221 @@
+{
+  "version": "1.0.0",
+  "provider": "qikink",
+  "print_type": {
+    "code": "dtf",
+    "name": "DTF Printing",
+    "qikink_print_type_id": 17,
+    "max_width_inches": 14.0,
+    "max_height_inches": 18.0
+  },
+  "highlight_screen_opacity": 0.2,
+  "categories": [
+    {
+      "name": "Classic Crew T-Shirt",
+      "slug": "classic-crew-t-shirt",
+      "sku_prefix": "MRnHs",
+      "short_description": "180 GSM 100% Super Combed Cotton classic crew neck tee.",
+      "description": "Premium 180 GSM bio-washed, pre-shrunk 100% cotton classic crew t-shirt. Ideal for crisp DTF transfers across Front, Back, Pockets, and Sleeves.",
+      "base_price": 599.0,
+      "sort_order": 1,
+      "has_model": false,
+      "sizes": [
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ],
+      "colors": [
+        {
+          "name": "White",
+          "swatch_hex": "#FFFFFF",
+          "canvas_hex": "#FFFFFF",
+          "qikink_color_code": "Wh"
+        },
+        {
+          "name": "Black",
+          "swatch_hex": "#151515",
+          "canvas_hex": "#000000",
+          "qikink_color_code": "Bk"
+        },
+        {
+          "name": "Navy Blue",
+          "swatch_hex": "#2D314A",
+          "canvas_hex": "#00080F",
+          "qikink_color_code": "Nb"
+        },
+        {
+          "name": "Off white",
+          "swatch_hex": "#FFFAE7",
+          "canvas_hex": "#FFFAE7",
+          "qikink_color_code": "Ofw"
+        },
+        {
+          "name": "Grey Melange",
+          "swatch_hex": "#C3C3C3",
+          "canvas_hex": "#C3C3C3",
+          "qikink_color_code": "Gm"
+        },
+        {
+          "name": "Charcoal Melange",
+          "swatch_hex": "#6E6E6E",
+          "canvas_hex": "#6E6E6E",
+          "qikink_color_code": "Cm"
+        },
+        {
+          "name": "Baby Blue",
+          "swatch_hex": "#A4CEF8",
+          "canvas_hex": "#BFF0FF",
+          "qikink_color_code": "Bb"
+        },
+        {
+          "name": "Beige",
+          "swatch_hex": "#EBCD8B",
+          "canvas_hex": "#EBC078",
+          "qikink_color_code": "Be"
+        },
+        {
+          "name": "Bottle Green",
+          "swatch_hex": "#22482E",
+          "canvas_hex": "#021705",
+          "qikink_color_code": "Gn"
+        },
+        {
+          "name": "Brick Red",
+          "swatch_hex": "#7B2F1D",
+          "canvas_hex": "#590906",
+          "qikink_color_code": "BRd"
+        },
+        {
+          "name": "Coffee Brown",
+          "swatch_hex": "#1C100F",
+          "canvas_hex": "#100606",
+          "qikink_color_code": "Bn"
+        },
+        {
+          "name": "Copper",
+          "swatch_hex": "#C2745F",
+          "canvas_hex": "#7D311B",
+          "qikink_color_code": "Cop"
+        },
+        {
+          "name": "Coral",
+          "swatch_hex": "#C86E4E",
+          "canvas_hex": "#A33C3E",
+          "qikink_color_code": "Crl"
+        },
+        {
+          "name": "Flag Green",
+          "swatch_hex": "#159512",
+          "canvas_hex": "#0F871D",
+          "qikink_color_code": "FGn"
+        },
+        {
+          "name": "Flamingo",
+          "swatch_hex": "#E29891",
+          "canvas_hex": "#FFA6B2",
+          "qikink_color_code": "Flm"
+        },
+        {
+          "name": "Golden Yellow",
+          "swatch_hex": "#EF9A31",
+          "canvas_hex": "#FFA630",
+          "qikink_color_code": "GYI"
+        },
+        {
+          "name": "Jade",
+          "swatch_hex": "#CCF5C9",
+          "canvas_hex": "#ABD4A7",
+          "qikink_color_code": "Jd"
+        },
+        {
+          "name": "Lavender",
+          "swatch_hex": "#BBB1D2",
+          "canvas_hex": "#EBDEFF",
+          "qikink_color_code": "Lv"
+        },
+        {
+          "name": "Light Pink",
+          "swatch_hex": "#FFD5DB",
+          "canvas_hex": "#FFD6EA",
+          "qikink_color_code": "LBp"
+        },
+        {
+          "name": "Maroon",
+          "swatch_hex": "#2D0101",
+          "canvas_hex": "#290005",
+          "qikink_color_code": "Mn"
+        },
+        {
+          "name": "Mint",
+          "swatch_hex": "#BFFCF7",
+          "canvas_hex": "#C7FFF8",
+          "qikink_color_code": "Mnt"
+        },
+        {
+          "name": "Mushroom",
+          "swatch_hex": "#CC9D93",
+          "canvas_hex": "#B38B82",
+          "qikink_color_code": "Msh"
+        },
+        {
+          "name": "Mustard Yellow",
+          "swatch_hex": "#CF8F26",
+          "canvas_hex": "#B36E00",
+          "qikink_color_code": "MYl"
+        },
+        {
+          "name": "New Yellow",
+          "swatch_hex": "#FCFA30",
+          "canvas_hex": "#FFE32E",
+          "qikink_color_code": "NYl"
+        },
+        {
+          "name": "Olive Green",
+          "swatch_hex": "#453E2F",
+          "canvas_hex": "#1C1C09",
+          "qikink_color_code": "Og"
+        },
+        {
+          "name": "Orange",
+          "swatch_hex": "#E65E00",
+          "canvas_hex": "#FF4D0D",
+          "qikink_color_code": "Or"
+        },
+        {
+          "name": "Peach",
+          "swatch_hex": "#FFDEC6",
+          "canvas_hex": "#FFD7B8",
+          "qikink_color_code": "Pch"
+        },
+        {
+          "name": "Petrol Blue",
+          "swatch_hex": "#002A2F",
+          "canvas_hex": "#00191F",
+          "qikink_color_code": "Pb"
+        },
+        {
+          "name": "Purple",
+          "swatch_hex": "#321541",
+          "canvas_hex": "#1F0A29",
+          "qikink_color_code": "Pu"
+        },
+        {
+          "name": "Red",
+          "swatch_hex": "#A50303",
+          "canvas_hex": "#A6050A",
+          "qikink_color_code": "Rd"
+        },
+        {
+          "name": "Royal Blue",
+          "swatch_hex": "#1F286A",
+          "canvas_hex": "#0B1442",
+          "qikink_color_code": "Rb"
+        },
+        {
+          "name": "Sky Blue",
+          "swatch_hex": "#19E4FF",
+          "canvas_hex": "#00C2E0",
+          "qikink_color_code": "Sb"
+        },
+        {
+          "name": "Steel Grey",
+          "swatch_hex": "#3A3E41",
+          "canvas_hex": "#202224",
+          "qikink_color_code": "Sg"
+        },
+        {
+          "name": "Yellow",
+          "swatch_hex": "#F9D168",
+          "canvas_hex": "#FFE381",
+          "qikink_color_code": "Yl"
+        }
+      ],
+      "default_color": "White",
+      "placements": {
+        "fr": {
+          "placement_sku": "fr",
+          "label": "Front",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 14.0,
+            "h": 18.0
+          },
+          "printArea": {
+            "x": 0.3104,
+            "y": 0.215,
+            "w": 0.3792,
+            "h": 0.4875
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/classic-crew-t-shirt/fr/mask.png",
+            "shadow": "/mockups/extracted/classic-crew-t-shirt/fr/shadow.png",
+            "highlight": "/mockups/extracted/classic-crew-t-shirt/fr/highlight.png",
+            "base": ""
+          }
+        },
+        "bk": {
+          "placement_sku": "bk",
+          "label": "Back",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 14.0,
+            "h": 18.0
+          },
+          "printArea": {
+            "x": 0.3104,
+            "y": 0.188,
+            "w": 0.3792,
+            "h": 0.4875
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/classic-crew-t-shirt/bk/mask.png",
+            "shadow": "/mockups/extracted/classic-crew-t-shirt/bk/shadow.png",
+            "highlight": "/mockups/extracted/classic-crew-t-shirt/bk/highlight.png",
+            "base": ""
+          }
+        },
+        "lp": {
+          "placement_sku": "lp",
+          "label": "Left Pocket",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.56,
+            "y": 0.31,
+            "w": 0.175,
+            "h": 0.175
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/classic-crew-t-shirt/lp/mask.png",
+            "shadow": "/mockups/extracted/classic-crew-t-shirt/lp/shadow.png",
+            "highlight": "/mockups/extracted/classic-crew-t-shirt/lp/highlight.png",
+            "base": ""
+          }
+        },
+        "rp": {
+          "placement_sku": "rp",
+          "label": "Right Pocket",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.265,
+            "y": 0.31,
+            "w": 0.175,
+            "h": 0.175
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/classic-crew-t-shirt/rp/mask.png",
+            "shadow": "/mockups/extracted/classic-crew-t-shirt/rp/shadow.png",
+            "highlight": "/mockups/extracted/classic-crew-t-shirt/rp/highlight.png",
+            "base": ""
+          }
+        },
+        "ls": {
+          "placement_sku": "ls",
+          "label": "Left Sleeve",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.61,
+            "y": 0.43,
+            "w": 0.115,
+            "h": 0.115
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/classic-crew-t-shirt/ls/mask.png",
+            "shadow": "/mockups/extracted/classic-crew-t-shirt/ls/shadow.png",
+            "highlight": "/mockups/extracted/classic-crew-t-shirt/ls/highlight.png",
+            "base": "/mockups/extracted/classic-crew-t-shirt/ls/base.png"
+          }
+        },
+        "rs": {
+          "placement_sku": "rs",
+          "label": "Right Sleeve",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.275,
+            "y": 0.43,
+            "w": 0.115,
+            "h": 0.115
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/classic-crew-t-shirt/rs/mask.png",
+            "shadow": "/mockups/extracted/classic-crew-t-shirt/rs/shadow.png",
+            "highlight": "/mockups/extracted/classic-crew-t-shirt/rs/highlight.png",
+            "base": "/mockups/extracted/classic-crew-t-shirt/rs/base.png"
+          }
+        }
+      }
+    },
+    {
+      "name": "Oversized Classic T-Shirt",
+      "slug": "oversized-classic-t-shirt",
+      "sku_prefix": "UOsMRnHs",
+      "short_description": "240 GSM heavy-weight French Terry oversized drop-shoulder tee.",
+      "description": "Heavyweight 240 GSM drop-shoulder oversized t-shirt with relaxed streetwear drape and jumbo 14x18\" DTF print area.",
+      "base_price": 799.0,
+      "sort_order": 2,
+      "has_model": false,
+      "sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ],
+      "colors": [
+        {
+          "name": "White",
+          "swatch_hex": "#FFFFFF",
+          "canvas_hex": "#FFFFFF",
+          "qikink_color_code": "Wh"
+        },
+        {
+          "name": "Black",
+          "swatch_hex": "#151515",
+          "canvas_hex": "#151515",
+          "qikink_color_code": "Bk"
+        },
+        {
+          "name": "Navy Blue",
+          "swatch_hex": "#2D314A",
+          "canvas_hex": "#000B17",
+          "qikink_color_code": "Nb"
+        },
+        {
+          "name": "Off white",
+          "swatch_hex": "#FFFAE7",
+          "canvas_hex": "#FFFAE7",
+          "qikink_color_code": "Ofw"
+        },
+        {
+          "name": "Grey Melange",
+          "swatch_hex": "#C3C3C3",
+          "canvas_hex": "#C3C3C3",
+          "qikink_color_code": "Gm"
+        },
+        {
+          "name": "Baby Blue",
+          "swatch_hex": "#A4CEF8",
+          "canvas_hex": "#ABEBFF",
+          "qikink_color_code": "Bb"
+        },
+        {
+          "name": "Bottle Green",
+          "swatch_hex": "#22482E",
+          "canvas_hex": "#083717",
+          "qikink_color_code": "Gn"
+        },
+        {
+          "name": "Coral",
+          "swatch_hex": "#C86E4E",
+          "canvas_hex": "#B34946",
+          "qikink_color_code": "Crl"
+        },
+        {
+          "name": "Golden Yellow",
+          "swatch_hex": "#EF9A31",
+          "canvas_hex": "#FFA200",
+          "qikink_color_code": "GYI"
+        },
+        {
+          "name": "Lavender",
+          "swatch_hex": "#BBB1D2",
+          "canvas_hex": "#E0D2FC",
+          "qikink_color_code": "Lv"
+        },
+        {
+          "name": "Light Pink",
+          "swatch_hex": "#FFD5DB",
+          "canvas_hex": "#FFD4E9",
+          "qikink_color_code": "LBp"
+        },
+        {
+          "name": "Maroon",
+          "swatch_hex": "#2D0101",
+          "canvas_hex": "#290005",
+          "qikink_color_code": "Mn"
+        },
+        {
+          "name": "Mint",
+          "swatch_hex": "#BFFCF7",
+          "canvas_hex": "#ADFFF0",
+          "qikink_color_code": "Mnt"
+        },
+        {
+          "name": "Mustard Yellow",
+          "swatch_hex": "#CF8F26",
+          "canvas_hex": "#B6840D",
+          "qikink_color_code": "MYl"
+        },
+        {
+          "name": "Olive Green",
+          "swatch_hex": "#453E2F",
+          "canvas_hex": "#26260A",
+          "qikink_color_code": "Og"
+        },
+        {
+          "name": "Petrol Blue",
+          "swatch_hex": "#002A2F",
+          "canvas_hex": "#0A2B30",
+          "qikink_color_code": "Pb"
+        },
+        {
+          "name": "Purple",
+          "swatch_hex": "#321541",
+          "canvas_hex": "#271033",
+          "qikink_color_code": "Pu"
+        },
+        {
+          "name": "Red",
+          "swatch_hex": "#A50303",
+          "canvas_hex": "#900001",
+          "qikink_color_code": "Rd"
+        },
+        {
+          "name": "Royal Blue",
+          "swatch_hex": "#1F286A",
+          "canvas_hex": "#141C4F",
+          "qikink_color_code": "Rb"
+        }
+      ],
+      "default_color": "White",
+      "placements": {
+        "fr": {
+          "placement_sku": "fr",
+          "label": "Front",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 14.0,
+            "h": 18.0
+          },
+          "printArea": {
+            "x": 0.3036,
+            "y": 0.235,
+            "w": 0.3928,
+            "h": 0.505
+          },
+          "canvasSize": {
+            "width": 1000,
+            "height": 1000
+          },
+          "layers": {
+            "mask": "/mockups/extracted/oversized-classic-t-shirt/fr/mask.png",
+            "shadow": "/mockups/extracted/oversized-classic-t-shirt/fr/shadow.png",
+            "highlight": "/mockups/extracted/oversized-classic-t-shirt/fr/highlight.png",
+            "base": ""
+          }
+        },
+        "bk": {
+          "placement_sku": "bk",
+          "label": "Back",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 14.0,
+            "h": 18.0
+          },
+          "printArea": {
+            "x": 0.3036,
+            "y": 0.205,
+            "w": 0.3928,
+            "h": 0.505
+          },
+          "canvasSize": {
+            "width": 1000,
+            "height": 1000
+          },
+          "layers": {
+            "mask": "/mockups/extracted/oversized-classic-t-shirt/bk/mask.png",
+            "shadow": "/mockups/extracted/oversized-classic-t-shirt/bk/shadow.png",
+            "highlight": "/mockups/extracted/oversized-classic-t-shirt/bk/highlight.png",
+            "base": ""
+          }
+        },
+        "lp": {
+          "placement_sku": "lp",
+          "label": "Left Pocket",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.555,
+            "y": 0.305,
+            "w": 0.175,
+            "h": 0.175
+          },
+          "canvasSize": {
+            "width": 1000,
+            "height": 1000
+          },
+          "layers": {
+            "mask": "/mockups/extracted/oversized-classic-t-shirt/lp/mask.png",
+            "shadow": "/mockups/extracted/oversized-classic-t-shirt/lp/shadow.png",
+            "highlight": "/mockups/extracted/oversized-classic-t-shirt/lp/highlight.png",
+            "base": ""
+          }
+        },
+        "rp": {
+          "placement_sku": "rp",
+          "label": "Right Pocket",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.27,
+            "y": 0.305,
+            "w": 0.175,
+            "h": 0.175
+          },
+          "canvasSize": {
+            "width": 1000,
+            "height": 1000
+          },
+          "layers": {
+            "mask": "/mockups/extracted/oversized-classic-t-shirt/rp/mask.png",
+            "shadow": "/mockups/extracted/oversized-classic-t-shirt/rp/shadow.png",
+            "highlight": "/mockups/extracted/oversized-classic-t-shirt/rp/highlight.png",
+            "base": ""
+          }
+        },
+        "ls": {
+          "placement_sku": "ls",
+          "label": "Left Sleeve",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.43,
+            "y": 0.405,
+            "w": 0.135,
+            "h": 0.135
+          },
+          "canvasSize": {
+            "width": 1000,
+            "height": 1000
+          },
+          "layers": {
+            "mask": "/mockups/extracted/oversized-classic-t-shirt/ls/mask.png",
+            "shadow": "/mockups/extracted/oversized-classic-t-shirt/ls/shadow.png",
+            "highlight": "/mockups/extracted/oversized-classic-t-shirt/ls/highlight.png",
+            "base": "/mockups/extracted/oversized-classic-t-shirt/ls/base.png"
+          }
+        },
+        "rs": {
+          "placement_sku": "rs",
+          "label": "Right Sleeve",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.435,
+            "y": 0.405,
+            "w": 0.135,
+            "h": 0.135
+          },
+          "canvasSize": {
+            "width": 1000,
+            "height": 1000
+          },
+          "layers": {
+            "mask": "/mockups/extracted/oversized-classic-t-shirt/rs/mask.png",
+            "shadow": "/mockups/extracted/oversized-classic-t-shirt/rs/shadow.png",
+            "highlight": "/mockups/extracted/oversized-classic-t-shirt/rs/highlight.png",
+            "base": "/mockups/extracted/oversized-classic-t-shirt/rs/base.png"
+          }
+        }
+      }
+    },
+    {
+      "name": "Men's Sleeveless T-Shirt",
+      "slug": "mens-sleeveless-t-shirt",
+      "sku_prefix": "MRnSl",
+      "short_description": "180 GSM breathable combed cotton sleeveless tank.",
+      "description": "Athletic-cut 180 GSM combed cotton sleeveless t-shirt. Supports Front and Back DTF printing up to 14x18\".",
+      "base_price": 499.0,
+      "sort_order": 3,
+      "has_model": true,
+      "sizes": [
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ],
+      "colors": [
+        {
+          "name": "White",
+          "swatch_hex": "#FFFFFF",
+          "canvas_hex": "#FFFFFF",
+          "qikink_color_code": "Wh"
+        },
+        {
+          "name": "Black",
+          "swatch_hex": "#151515",
+          "canvas_hex": "#151515",
+          "qikink_color_code": "Bk"
+        },
+        {
+          "name": "Navy Blue",
+          "swatch_hex": "#2D314A",
+          "canvas_hex": "#2D314A",
+          "qikink_color_code": "Nb"
+        },
+        {
+          "name": "Grey Melange",
+          "swatch_hex": "#C3C3C3",
+          "canvas_hex": "#C3C3C3",
+          "qikink_color_code": "Gm"
+        },
+        {
+          "name": "Charcoal Melange",
+          "swatch_hex": "#6E6E6E",
+          "canvas_hex": "#6E6E6E",
+          "qikink_color_code": "Cm"
+        },
+        {
+          "name": "Lavender",
+          "swatch_hex": "#BBB1D2",
+          "canvas_hex": "#BBB1D2",
+          "qikink_color_code": "Lv"
+        },
+        {
+          "name": "Maroon",
+          "swatch_hex": "#2D0101",
+          "canvas_hex": "#2D0101",
+          "qikink_color_code": "Mn"
+        },
+        {
+          "name": "Olive Green",
+          "swatch_hex": "#453E2F",
+          "canvas_hex": "#453E2F",
+          "qikink_color_code": "Og"
+        }
+      ],
+      "default_color": "White",
+      "placements": {
+        "fr": {
+          "placement_sku": "fr",
+          "label": "Front",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 14.0,
+            "h": 18.0
+          },
+          "printArea": {
+            "x": 0.373,
+            "y": 0.37,
+            "w": 0.275,
+            "h": 0.274
+          },
+          "canvasSize": {
+            "width": 930,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/mens-sleeveless-t-shirt/fr/mask.png",
+            "shadow": "/mockups/extracted/mens-sleeveless-t-shirt/fr/shadow.png",
+            "highlight": "/mockups/extracted/mens-sleeveless-t-shirt/fr/highlight.png",
+            "base": "/mockups/extracted/mens-sleeveless-t-shirt/fr/base.png"
+          }
+        },
+        "bk": {
+          "placement_sku": "bk",
+          "label": "Back",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 14.0,
+            "h": 18.0
+          },
+          "printArea": {
+            "x": 0.355,
+            "y": 0.335,
+            "w": 0.275,
+            "h": 0.274
+          },
+          "canvasSize": {
+            "width": 930,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/mens-sleeveless-t-shirt/bk/mask.png",
+            "shadow": "/mockups/extracted/mens-sleeveless-t-shirt/bk/shadow.png",
+            "highlight": "/mockups/extracted/mens-sleeveless-t-shirt/bk/highlight.png",
+            "base": "/mockups/extracted/mens-sleeveless-t-shirt/bk/base.png"
+          }
+        }
+      }
+    },
+    {
+      "name": "Men's Full Sleeve T-Shirt",
+      "slug": "mens-full-sleeve-t-shirt",
+      "sku_prefix": "MRnFs",
+      "short_description": "180 GSM combed cotton full sleeve crew neck tee.",
+      "description": "All-season 180 GSM 100% cotton full-sleeve t-shirt with ribbed cuffs. Supports Front, Back, and Left/Right Pocket DTF prints.",
+      "base_price": 699.0,
+      "sort_order": 4,
+      "has_model": false,
+      "sizes": [
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ],
+      "colors": [
+        {
+          "name": "White",
+          "swatch_hex": "#FFFFFF",
+          "canvas_hex": "#FFFFFF",
+          "qikink_color_code": "Wh"
+        },
+        {
+          "name": "Black",
+          "swatch_hex": "#151515",
+          "canvas_hex": "#151515",
+          "qikink_color_code": "Bk"
+        },
+        {
+          "name": "Navy Blue",
+          "swatch_hex": "#2D314A",
+          "canvas_hex": "#000A1A",
+          "qikink_color_code": "Nb"
+        },
+        {
+          "name": "Grey Melange",
+          "swatch_hex": "#C3C3C3",
+          "canvas_hex": "#C3C3C3",
+          "qikink_color_code": "Gm"
+        },
+        {
+          "name": "Bottle Green",
+          "swatch_hex": "#22482E",
+          "canvas_hex": "#051B0C",
+          "qikink_color_code": "Gn"
+        },
+        {
+          "name": "Maroon",
+          "swatch_hex": "#2D0101",
+          "canvas_hex": "#2D0009",
+          "qikink_color_code": "Mn"
+        },
+        {
+          "name": "Red",
+          "swatch_hex": "#A50303",
+          "canvas_hex": "#900000",
+          "qikink_color_code": "Rd"
+        },
+        {
+          "name": "Royal Blue",
+          "swatch_hex": "#1F286A",
+          "canvas_hex": "#080A47",
+          "qikink_color_code": "Rb"
+        }
+      ],
+      "default_color": "White",
+      "placements": {
+        "fr": {
+          "placement_sku": "fr",
+          "label": "Front",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 14.0,
+            "h": 18.0
+          },
+          "printArea": {
+            "x": 0.292,
+            "y": 0.22,
+            "w": 0.416,
+            "h": 0.5349
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/mens-full-sleeve-t-shirt/fr/mask.png",
+            "shadow": "/mockups/extracted/mens-full-sleeve-t-shirt/fr/shadow.png",
+            "highlight": "/mockups/extracted/mens-full-sleeve-t-shirt/fr/highlight.png",
+            "base": ""
+          }
+        },
+        "bk": {
+          "placement_sku": "bk",
+          "label": "Back",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 14.0,
+            "h": 18.0
+          },
+          "printArea": {
+            "x": 0.292,
+            "y": 0.195,
+            "w": 0.416,
+            "h": 0.5349
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/mens-full-sleeve-t-shirt/bk/mask.png",
+            "shadow": "/mockups/extracted/mens-full-sleeve-t-shirt/bk/shadow.png",
+            "highlight": "/mockups/extracted/mens-full-sleeve-t-shirt/bk/highlight.png",
+            "base": ""
+          }
+        },
+        "lp": {
+          "placement_sku": "lp",
+          "label": "Left Pocket",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.555,
+            "y": 0.285,
+            "w": 0.145,
+            "h": 0.145
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/mens-full-sleeve-t-shirt/fr/mask.png",
+            "shadow": "/mockups/extracted/mens-full-sleeve-t-shirt/fr/shadow.png",
+            "highlight": "/mockups/extracted/mens-full-sleeve-t-shirt/fr/highlight.png",
+            "base": ""
+          }
+        },
+        "rp": {
+          "placement_sku": "rp",
+          "label": "Right Pocket",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.3,
+            "y": 0.285,
+            "w": 0.145,
+            "h": 0.145
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/mens-full-sleeve-t-shirt/fr/mask.png",
+            "shadow": "/mockups/extracted/mens-full-sleeve-t-shirt/fr/shadow.png",
+            "highlight": "/mockups/extracted/mens-full-sleeve-t-shirt/fr/highlight.png",
+            "base": ""
+          }
+        }
+      }
+    },
+    {
+      "name": "Women's Half Sleeve T-Shirt",
+      "slug": "womens-half-sleeve-t-shirt",
+      "sku_prefix": "FRnHs",
+      "short_description": "180 GSM tailored women's half sleeve crew neck tee.",
+      "description": "Tailored-fit 180 GSM bio-washed cotton women's half sleeve t-shirt. Supports Front, Back, and Left/Right Pocket DTF prints.",
+      "base_price": 549.0,
+      "sort_order": 5,
+      "has_model": true,
+      "sizes": [
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ],
+      "colors": [
+        {
+          "name": "White",
+          "swatch_hex": "#FFFFFF",
+          "canvas_hex": "#FFFFFF",
+          "qikink_color_code": "Wh"
+        },
+        {
+          "name": "Black",
+          "swatch_hex": "#151515",
+          "canvas_hex": "#000000",
+          "qikink_color_code": "Bk"
+        },
+        {
+          "name": "Navy Blue",
+          "swatch_hex": "#2D314A",
+          "canvas_hex": "#0E1824",
+          "qikink_color_code": "Nb"
+        },
+        {
+          "name": "Grey Melange",
+          "swatch_hex": "#C3C3C3",
+          "canvas_hex": "#C3C3C3",
+          "qikink_color_code": "Gm"
+        },
+        {
+          "name": "Charcoal Melange",
+          "swatch_hex": "#6E6E6E",
+          "canvas_hex": "#6E6E6E",
+          "qikink_color_code": "Cm"
+        },
+        {
+          "name": "Beige",
+          "swatch_hex": "#EBCD8B",
+          "canvas_hex": "#F2CD7D",
+          "qikink_color_code": "Be"
+        },
+        {
+          "name": "Bottle Green",
+          "swatch_hex": "#22482E",
+          "canvas_hex": "#063B17",
+          "qikink_color_code": "Gn"
+        },
+        {
+          "name": "Coffee Brown",
+          "swatch_hex": "#1C100F",
+          "canvas_hex": "#180707",
+          "qikink_color_code": "Bn"
+        },
+        {
+          "name": "Flag Green",
+          "swatch_hex": "#159512",
+          "canvas_hex": "#1FA22B",
+          "qikink_color_code": "FGn"
+        },
+        {
+          "name": "Golden Yellow",
+          "swatch_hex": "#EF9A31",
+          "canvas_hex": "#FDA315",
+          "qikink_color_code": "GYI"
+        },
+        {
+          "name": "Lavender",
+          "swatch_hex": "#BBB1D2",
+          "canvas_hex": "#E7D2FF",
+          "qikink_color_code": "Lv"
+        },
+        {
+          "name": "Light Pink",
+          "swatch_hex": "#FFD5DB",
+          "canvas_hex": "#FFC1CD",
+          "qikink_color_code": "LBp"
+        },
+        {
+          "name": "Maroon",
+          "swatch_hex": "#2D0101",
+          "canvas_hex": "#2D0009",
+          "qikink_color_code": "Mn"
+        },
+        {
+          "name": "Mustard Yellow",
+          "swatch_hex": "#CF8F26",
+          "canvas_hex": "#BA8211",
+          "qikink_color_code": "MYl"
+        },
+        {
+          "name": "New Yellow",
+          "swatch_hex": "#FCFA30",
+          "canvas_hex": "#FFE542",
+          "qikink_color_code": "NYl"
+        },
+        {
+          "name": "Orange",
+          "swatch_hex": "#E65E00",
+          "canvas_hex": "#FF611C",
+          "qikink_color_code": "Or"
+        },
+        {
+          "name": "Pink",
+          "swatch_hex": "#CC2867",
+          "canvas_hex": "#E83779",
+          "qikink_color_code": "Pk"
+        },
+        {
+          "name": "Purple",
+          "swatch_hex": "#321541",
+          "canvas_hex": "#2B0C3C",
+          "qikink_color_code": "Pu"
+        },
+        {
+          "name": "Red",
+          "swatch_hex": "#A50303",
+          "canvas_hex": "#960D0D",
+          "qikink_color_code": "Rd"
+        },
+        {
+          "name": "Royal Blue",
+          "swatch_hex": "#1F286A",
+          "canvas_hex": "#080A47",
+          "qikink_color_code": "Rb"
+        },
+        {
+          "name": "Sky Blue",
+          "swatch_hex": "#19E4FF",
+          "canvas_hex": "#12A3C7",
+          "qikink_color_code": "Sb"
+        },
+        {
+          "name": "Yellow",
+          "swatch_hex": "#F9D168",
+          "canvas_hex": "#FFD975",
+          "qikink_color_code": "Yl"
+        }
+      ],
+      "default_color": "White",
+      "placements": {
+        "fr": {
+          "placement_sku": "fr",
+          "label": "Front",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 12.0,
+            "h": 16.0
+          },
+          "printArea": {
+            "x": 0.361,
+            "y": 0.255,
+            "w": 0.3,
+            "h": 0.4
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/mask.png",
+            "shadow": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/shadow.png",
+            "highlight": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/highlight.png",
+            "base": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/base.png"
+          }
+        },
+        "bk": {
+          "placement_sku": "bk",
+          "label": "Back",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 12.0,
+            "h": 16.0
+          },
+          "printArea": {
+            "x": 0.334,
+            "y": 0.185,
+            "w": 0.31,
+            "h": 0.4133
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/womens-half-sleeve-t-shirt/bk/mask.png",
+            "shadow": "/mockups/extracted/womens-half-sleeve-t-shirt/bk/shadow.png",
+            "highlight": "/mockups/extracted/womens-half-sleeve-t-shirt/bk/highlight.png",
+            "base": "/mockups/extracted/womens-half-sleeve-t-shirt/bk/base.png"
+          }
+        },
+        "lp": {
+          "placement_sku": "lp",
+          "label": "Left Pocket",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.555,
+            "y": 0.29,
+            "w": 0.105,
+            "h": 0.105
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/mask.png",
+            "shadow": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/shadow.png",
+            "highlight": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/highlight.png",
+            "base": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/base.png"
+          }
+        },
+        "rp": {
+          "placement_sku": "rp",
+          "label": "Right Pocket",
+          "is_enabled": true,
+          "maxInches": {
+            "w": 4.0,
+            "h": 4.0
+          },
+          "printArea": {
+            "x": 0.36,
+            "y": 0.29,
+            "w": 0.105,
+            "h": 0.105
+          },
+          "canvasSize": {
+            "width": 1200,
+            "height": 1200
+          },
+          "layers": {
+            "mask": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/mask.png",
+            "shadow": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/shadow.png",
+            "highlight": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/highlight.png",
+            "base": "/mockups/extracted/womens-half-sleeve-t-shirt/fr/base.png"
+          }
+        }
+      }
+    }
+  ]
+}

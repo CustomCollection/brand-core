@@ -48,24 +48,32 @@ export default function Footer({ initialSiteConfig = null }) {
   };
 
   useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
     const handleOpenContact = () => setIsContactOpen(true);
     window.addEventListener('open-contact-modal', handleOpenContact);
 
     async function loadData() {
       try {
         const [configRes, colRes] = await Promise.all([
-          apiGet(ENDPOINTS.CMS.SITE_CONFIG),
-          apiGet(ENDPOINTS.COLLECTIONS.LIST),
+          apiGet(ENDPOINTS.CMS.SITE_CONFIG, { signal: controller.signal }),
+          apiGet(ENDPOINTS.COLLECTIONS.LIST, { signal: controller.signal }),
         ]);
-        if (configRes) setConfig(configRes);
-        if (Array.isArray(colRes)) setCollections(colRes);
+        if (!cancelled && configRes) setConfig(configRes);
+        if (!cancelled && Array.isArray(colRes)) setCollections(colRes);
       } catch (err) {
-        console.error('Failed to load footer dynamic data:', err);
+        if (err?.name !== 'AbortError' && !cancelled) {
+          console.error('Failed to load footer dynamic data:', err);
+        }
       }
     }
     loadData();
 
-    return () => window.removeEventListener('open-contact-modal', handleOpenContact);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.removeEventListener('open-contact-modal', handleOpenContact);
+    };
   }, []);
 
   const brandName = config?.brand_name || 'CustomCollection';
@@ -117,6 +125,7 @@ export default function Footer({ initialSiteConfig = null }) {
                     <li key={col.id}>
                       <Link
                         href={`/collections/${col.slug}`}
+                        prefetch={false}
                         className='text-sm text-background/60 hover:text-accent transition-colors link-underline'
                       >
                         {col.name}

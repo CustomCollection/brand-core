@@ -22,6 +22,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
             "color",
             "quantity",
             "line_total",
+            "design_snapshot",
         ]
 
 
@@ -32,9 +33,11 @@ class ShipmentSerializer(serializers.ModelSerializer):
 
 
 class OrderListSerializer(serializers.ModelSerializer):
-    """Lightweight serializer for order listing."""
+    """Lightweight serializer for order listing with preview thumbnail and first item summary."""
 
     item_count = serializers.SerializerMethodField()
+    preview_image_url = serializers.SerializerMethodField()
+    primary_item = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -44,20 +47,39 @@ class OrderListSerializer(serializers.ModelSerializer):
             "status",
             "total",
             "item_count",
+            "preview_image_url",
+            "primary_item",
             "created_at",
         ]
 
     def get_item_count(self, obj):
         return obj.items.count()
 
+    def get_preview_image_url(self, obj):
+        first = obj.items.first()
+        return first.product_image_url if first else ""
+
+    def get_primary_item(self, obj):
+        first = obj.items.first()
+        if not first:
+            return None
+        return {
+            "product_name": first.product_name,
+            "color": first.color,
+            "size": first.size,
+            "quantity": first.quantity,
+            "is_custom": bool(first.design_snapshot),
+        }
+
 
 class OrderDetailSerializer(serializers.ModelSerializer):
-    """Full order detail with items, shipment, payment, and refund status."""
+    """Full order detail with items, shipment, payment, refund, and Qikink tracking."""
 
     items = OrderItemSerializer(many=True, read_only=True)
     shipment = ShipmentSerializer(read_only=True)
     payment = serializers.SerializerMethodField()
     refund = serializers.SerializerMethodField()
+    fulfillment_tracking = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -73,10 +95,32 @@ class OrderDetailSerializer(serializers.ModelSerializer):
             "shipment",
             "payment",
             "refund",
+            "fulfillment_tracking",
             "notes",
             "created_at",
             "updated_at",
         ]
+
+    def get_fulfillment_tracking(self, obj):
+        if "fulfillment_tracking" in self.context:
+            return self.context["fulfillment_tracking"]
+        fo = obj.fulfillment_orders.order_by("-created_at").first()
+        if not fo or not fo.qikink_order_id:
+            return None
+        return {
+            "qikink_order_id": fo.qikink_order_id,
+            "qikink_order_number": fo.qikink_order_number,
+            "sku": fo.sku,
+            "environment": fo.environment,
+            "fulfillment_status": fo.fulfillment_status,
+            "raw_qikink_status": fo.raw_qikink_status,
+            "awb_number": fo.awb_number,
+            "courier_name": fo.courier_name,
+            "tracking_url": fo.tracking_url,
+            "last_synced_at": fo.last_synced_at.isoformat() if fo.last_synced_at else None,
+            "from_cache": True,
+            "tracking_mode": "sandbox" if fo.environment == "sandbox" else "live",
+        }
 
     def get_payment(self, obj):
         try:

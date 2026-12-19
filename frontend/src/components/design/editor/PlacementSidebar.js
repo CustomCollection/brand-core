@@ -1,15 +1,11 @@
 'use client';
 
-import { Check, ChevronUp, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import GarmentLayerPreview from '@/components/design/common/GarmentLayerPreview';
 
-const PLACEMENTS_METADATA = [
-  { code: 'fr', label: 'Front', defaultMockup: '/mockups/front.svg' },
-  { code: 'bk', label: 'Back', defaultMockup: '/mockups/back.svg' },
-  { code: 'lp', label: 'Left Pocket', defaultMockup: '/mockups/left_pocket.svg' },
-  { code: 'rp', label: 'Right Pocket', defaultMockup: '/mockups/right_pocket.svg' },
-  { code: 'ls', label: 'Left Sleeve', defaultMockup: '/mockups/left_sleeve.svg' },
-  { code: 'rs', label: 'Right Sleeve', defaultMockup: '/mockups/right_sleeve.svg' },
+const DEFAULT_FALLBACK_PLACEMENTS = [
+  { placement: 'fr', placement_label: 'Front', mockup_url: '/mockups/front.svg' },
+  { placement: 'bk', placement_label: 'Back', mockup_url: '/mockups/back.svg' },
 ];
 
 export default function PlacementSidebar({
@@ -19,79 +15,49 @@ export default function PlacementSidebar({
   category = null,
   selectedColor = null,
 }) {
-  const colorHex = selectedColor?.hex_code || '#F5F5F0';
+  const placementsList =
+    category?.placements && category.placements.length > 0
+      ? category.placements.filter((p) => p.is_enabled !== false)
+      : DEFAULT_FALLBACK_PLACEMENTS;
+
+  const canvasHex = selectedColor?.canvas_hex || selectedColor?.hex_code || '#FFFFFF';
 
   return (
-    <aside className="w-24 sm:w-28 flex-shrink-0 flex flex-col items-center py-2 px-1 select-none">
+    <aside className="w-full lg:w-28 flex-shrink-0 flex flex-col items-center py-2 px-1 select-none">
       <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 mb-2">
-        Views (6)
+        Views ({placementsList.length})
       </div>
 
-      <div className="flex flex-col gap-3 w-full">
-        {PLACEMENTS_METADATA.map((item) => {
-          const isActive = activePlacement === item.code;
-          const placementData = placementsState[item.code] || {};
+      <div className="flex flex-row lg:flex-col gap-2.5 w-full overflow-x-auto lg:overflow-visible pb-2 lg:pb-0">
+        {placementsList.map((item) => {
+          const code = item.placement;
+          const label = item.placement_label || code.toUpperCase();
+          const isActive = activePlacement === code;
+          const placementData = placementsState[code] || {};
           const hasArtwork = !!placementData.hasArtwork;
-
-          // Check if category has a color-specific mockup URL for this placement, or fallback to category default
-          const colorIdStr = selectedColor?.id ? String(selectedColor.id) : null;
-          const colorMockupForPlacement =
-            (colorIdStr && category?.color_mockups?.[colorIdStr]?.mockups?.[item.code]) ||
-            (selectedColor?.name && category?.color_mockups?.[selectedColor.name]?.mockups?.[item.code]);
-
-          const customMockup = colorMockupForPlacement || category?.mockups?.[item.code];
-          const mockupSrc = customMockup || item.defaultMockup;
-
-          const hasExplicitColorMockup = Boolean(colorMockupForPlacement);
-          const maskUrl = category?.masks?.[item.code];
-          const isWhite =
-            colorHex.toUpperCase() === '#FFFFFF' ||
-            colorHex.toUpperCase() === '#FFF' ||
-            selectedColor?.name?.toLowerCase() === 'white';
-          const isDynamicColor = !hasExplicitColorMockup && Boolean(maskUrl) && !isWhite;
 
           return (
             <button
-              key={item.code}
+              key={code}
               type="button"
-              onClick={() => onSelectPlacement(item.code)}
+              onClick={() => onSelectPlacement(code)}
               className={cn(
-                'group relative flex flex-col items-center w-full p-1.5 rounded-xl border transition-all duration-200 cursor-pointer',
+                'group relative flex flex-col items-center min-w-[76px] lg:min-w-0 lg:w-full p-1.5 rounded-xl border transition-all duration-200 cursor-pointer shrink-0',
                 isActive
                   ? 'border-orange-500 bg-orange-50/40 dark:bg-orange-950/20 shadow-md ring-2 ring-orange-500/20'
                   : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:border-neutral-300 dark:hover:border-neutral-700'
               )}
             >
               {/* Thumbnail Container */}
-              <div
-                className="relative w-full aspect-square rounded-lg overflow-hidden flex items-center justify-center p-1 bg-neutral-100 dark:bg-neutral-800"
-                style={{ isolation: 'isolate' }}
-              >
-                {/* Garment Mockup Image */}
-                <img
-                  src={mockupSrc}
-                  alt={item.label}
-                  className="w-full h-full object-contain filter drop-shadow-sm transition-transform group-hover:scale-105"
-                />
-
-                {/* Dynamic Color Tint Overlay on Thumbnail */}
-                {isDynamicColor && maskUrl && (
-                  <div
-                    className="absolute inset-0 pointer-events-none transition-colors duration-200"
-                    style={{
-                      backgroundColor: colorHex,
-                      mixBlendMode: 'multiply',
-                      WebkitMaskImage: `url("${maskUrl}")`,
-                      maskImage: `url("${maskUrl}")`,
-                      WebkitMaskSize: 'contain',
-                      maskSize: 'contain',
-                      WebkitMaskPosition: 'center',
-                      maskPosition: 'center',
-                      WebkitMaskRepeat: 'no-repeat',
-                      maskRepeat: 'no-repeat',
-                    }}
+              <div className="relative w-full aspect-square rounded-lg overflow-hidden flex items-center justify-center p-1 bg-white">
+                <div className="relative w-full h-full flex items-center justify-center transition-transform group-hover:scale-105">
+                  <GarmentLayerPreview
+                    layers={item.layers}
+                    fallbackSrc={item.mockup_url || '/mockups/front.svg'}
+                    canvasHex={canvasHex}
+                    alt={label}
                   />
-                )}
+                </div>
 
                 {/* Has Artwork Active Dot */}
                 {hasArtwork && (
@@ -111,7 +77,7 @@ export default function PlacementSidebar({
                     : 'text-neutral-600 dark:text-neutral-400 group-hover:text-neutral-900 dark:group-hover:text-neutral-200'
                 )}
               >
-                {item.label}
+                {label}
               </span>
             </button>
           );

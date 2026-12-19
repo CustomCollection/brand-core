@@ -120,7 +120,7 @@ def create_order(user, address_id, payment_method):
 
 def get_user_orders(user):
     """Get all orders for a user, ordered by most recent."""
-    return Order.objects.filter(user=user).prefetch_related("items")
+    return Order.objects.filter(user=user).prefetch_related("items", "fulfillment_orders")
 
 
 def get_order_detail(user, order_number):

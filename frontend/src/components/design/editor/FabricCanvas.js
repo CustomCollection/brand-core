@@ -1,18 +1,97 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback, useImperativeHandle, forwardRef } from 'react';
-import { Trash2, RotateCw, AlignCenter, Maximize2, ZoomIn, ZoomOut, AlertCircle } from 'lucide-react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+  useImperativeHandle,
+  forwardRef,
+  useMemo,
+} from 'react';
+import { Trash2, RotateCw, AlignCenter, AlertCircle, AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-const CANVAS_WIDTH = 500;
-const CANVAS_HEIGHT = 600;
+const LOGICAL_WIDTH = 600;
+const HIGHLIGHT_OPACITY = 0.2;
+
+function loadFabricImage(fabricLib, url) {
+  return new Promise((resolve, reject) => {
+    if (!url) {
+      resolve(null);
+      return;
+    }
+    fabricLib.Image.fromURL(
+      url,
+      (img, isError) => {
+        if (isError || !img) {
+          reject(new Error(`Failed to load image: ${url}`));
+        } else {
+          resolve(img);
+        }
+      },
+      { crossOrigin: 'anonymous' }
+    );
+  });
+}
+
+function enlivenWithCors(fabricLib, objectsData) {
+  return new Promise((resolve) => {
+    fabricLib.util.enlivenObjects(
+      objectsData,
+      (objs) => {
+        objs.forEach((o) => {
+          if (o?.type === 'image') {
+            o.set({ crossOrigin: 'anonymous' });
+          }
+        });
+        resolve(objs);
+      },
+      ''
+    );
+  });
+}
+
+function getPlacementGeometry(targetCfg) {
+  const tSize = targetCfg?.canvasSize || { width: 1200, height: 1200 };
+  const tLogicalW = LOGICAL_WIDTH;
+  const tLogicalH = Math.max(
+    300,
+    Math.round((LOGICAL_WIDTH * (tSize.height || 1200)) / (tSize.width || 1200))
+  );
+  const tArea = targetCfg?.printArea || {
+    x: (targetCfg?.print_area_left_pct ?? 28) / 100,
+    y: (targetCfg?.print_area_top_pct ?? 24) / 100,
+    w: (targetCfg?.print_area_width_pct ?? 44) / 100,
+    h: (targetCfg?.print_area_height_pct ?? 52) / 100,
+  };
+  const tMaxIn = targetCfg?.maxInches || {
+    w: Number(targetCfg?.max_width_inches ?? 14),
+    h: Number(targetCfg?.max_height_inches ?? 18),
+  };
+  return {
+    tLogicalW,
+    tLogicalH,
+    tBoxLeft: tArea.x * tLogicalW,
+    tBoxTop: tArea.y * tLogicalH,
+    tBoxW: tArea.w * tLogicalW,
+    tBoxH: tArea.h * tLogicalH,
+    tMaxIn,
+  };
+}
+
+function canvasToBlobAsync(canvasEl, type = 'image/png') {
+  return new Promise((resolve, reject) => {
+    canvasEl.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Failed to export canvas blob.'));
+    }, type);
+  });
+}
 
 const FabricCanvas = forwardRef(function FabricCanvas(
   {
     activePlacement = 'fr',
-    mockupUrl = '/mockups/front.svg',
-    maskUrl = '',
-    hasExplicitMockup = false,
     selectedColor = null,
     placementConfig = null,
     savedPlacementData = null,
@@ -20,36 +99,66 @@ const FabricCanvas = forwardRef(function FabricCanvas(
   },
   ref
 ) {
-  const containerRef = useRef(null);
+  const frameRef = useRef(null);
   const canvasElRef = useRef(null);
   const fabricCanvasRef = useRef(null);
+  const maskLayerRef = useRef(null);
   const activeObjRef = useRef(null);
+  const savedPlacementRef = useRef(savedPlacementData);
+  savedPlacementRef.current = savedPlacementData;
+
   const [hasSelection, setHasSelection] = useState(false);
   const [isOutsidePrintArea, setIsOutsidePrintArea] = useState(false);
+  const [liveDpi, setLiveDpi] = useState(300);
+  const [hasArtworkOnCanvas, setHasArtworkOnCanvas] = useState(false);
   const [fabricLib, setFabricLib] = useState(null);
+  const [isLayersLoading, setIsLayersLoading] = useState(false);
 
-  // Dynamic printable area box from placement configuration
-  const printArea = {
-    topPct: placementConfig?.print_area_top_pct ?? 24.0,
-    leftPct: placementConfig?.print_area_left_pct ?? 28.0,
-    widthPct: placementConfig?.print_area_width_pct ?? 44.0,
-    heightPct: placementConfig?.print_area_height_pct ?? 52.0,
-    maxWidthInches: placementConfig?.max_width_inches ?? 12.0,
-    maxHeightInches: placementConfig?.max_height_inches ?? 16.0,
-  };
+  // Derive logical canvas dimensions from extracted PSD aspect ratio
+  const canvasSize = placementConfig?.canvasSize || { width: 1200, height: 1200 };
+  const logicalW = LOGICAL_WIDTH;
+  const logicalH = Math.max(
+    300,
+    Math.round((LOGICAL_WIDTH * (canvasSize.height || 1200)) / (canvasSize.width || 1200))
+  );
 
-  // Convert percentage to canvas pixel coordinates
-  const boxTopPx = (printArea.topPct / 100) * CANVAS_HEIGHT;
-  const boxLeftPx = (printArea.leftPct / 100) * CANVAS_WIDTH;
-  const boxWidthPx = (printArea.widthPct / 100) * CANVAS_WIDTH;
-  const boxHeightPx = (printArea.heightPct / 100) * CANVAS_HEIGHT;
+  // Normalized 0.0-1.0 printArea & physical maxInches from config
+  const printArea = useMemo(() => {
+    if (placementConfig?.printArea) {
+      return placementConfig.printArea;
+    }
+    return {
+      x: (placementConfig?.print_area_left_pct ?? 28.0) / 100,
+      y: (placementConfig?.print_area_top_pct ?? 24.0) / 100,
+      w: (placementConfig?.print_area_width_pct ?? 44.0) / 100,
+      h: (placementConfig?.print_area_height_pct ?? 52.0) / 100,
+    };
+  }, [placementConfig]);
 
-  // Dynamically load Fabric.js only on client
+  const maxInches = useMemo(() => {
+    return {
+      w: Number(placementConfig?.maxInches?.w ?? placementConfig?.max_width_inches ?? 14.0),
+      h: Number(placementConfig?.maxInches?.h ?? placementConfig?.max_height_inches ?? 18.0),
+    };
+  }, [placementConfig]);
+
+  const boxLeftPx = printArea.x * logicalW;
+  const boxTopPx = printArea.y * logicalH;
+  const boxWidthPx = printArea.w * logicalW;
+  const boxHeightPx = printArea.h * logicalH;
+
+  const canvasHex = selectedColor?.canvas_hex || selectedColor?.hex_code || '#FFFFFF';
+  const canvasHexRef = useRef(canvasHex);
+  canvasHexRef.current = canvasHex;
+
+  // Load Fabric.js client-side only
   useEffect(() => {
     let mounted = true;
     import('fabric').then((module) => {
       if (mounted) {
-        setFabricLib(module.fabric || module.default || module);
+        const lib = module.fabric || module.default || module;
+        lib.textureSize = 4096;
+        setFabricLib(lib);
       }
     });
     return () => {
@@ -57,7 +166,51 @@ const FabricCanvas = forwardRef(function FabricCanvas(
     };
   }, []);
 
-  // Compute live metrics from the active object
+  // Build absolutePositioned clipPath matching active printArea
+  const createPrintClipRect = useCallback(
+    (lib) =>
+      new lib.Rect({
+        left: boxLeftPx,
+        top: boxTopPx,
+        width: boxWidthPx,
+        height: boxHeightPx,
+        absolutePositioned: true,
+      }),
+    [boxLeftPx, boxTopPx, boxWidthPx, boxHeightPx]
+  );
+
+  // Enforce strict 3-layer stack Z-order:
+  // base (optional) -> mask -> artwork(s) -> shadow (multiply) -> highlight (screen @ 20%)
+  const enforceLayerOrder = useCallback((canvas) => {
+    if (!canvas) return;
+    const objects = canvas.getObjects();
+    const baseObj = objects.find((o) => o.layerRole === 'base');
+    const maskObj = objects.find((o) => o.layerRole === 'mask');
+    const shadowObj = objects.find((o) => o.layerRole === 'shadow');
+    const highlightObj = objects.find((o) => o.layerRole === 'highlight');
+
+    let idx = 0;
+    if (baseObj) {
+      baseObj.moveTo(idx++);
+    }
+    if (maskObj) {
+      maskObj.moveTo(idx++);
+    }
+    objects
+      .filter((o) => !o.isGarmentLayer)
+      .forEach((art) => {
+        art.moveTo(idx++);
+      });
+    if (shadowObj) {
+      shadowObj.moveTo(idx++);
+    }
+    if (highlightObj) {
+      highlightObj.moveTo(idx++);
+    }
+    canvas.requestRenderAll();
+  }, []);
+
+  // Calculate live physical inches & effective DPI
   const calculateMetrics = useCallback(
     (obj) => {
       if (!obj) {
@@ -74,34 +227,45 @@ const FabricCanvas = forwardRef(function FabricCanvas(
       const scaledW = obj.getScaledWidth();
       const scaledH = obj.getScaledHeight();
 
-      // Ratio of canvas print area pixels to physical inches
-      const inchesPerPixelW = printArea.maxWidthInches / boxWidthPx;
-      const inchesPerPixelH = printArea.maxHeightInches / boxHeightPx;
+      const inchesPerPixelW = maxInches.w / Math.max(1, boxWidthPx);
+      const inchesPerPixelH = maxInches.h / Math.max(1, boxHeightPx);
 
-      const widthInches = Math.max(0.1, Number((scaledW * inchesPerPixelW).toFixed(2)));
-      const heightInches = Math.max(0.1, Number((scaledH * inchesPerPixelH).toFixed(2)));
+      const rawWInches = scaledW * inchesPerPixelW;
+      const rawHInches = scaledH * inchesPerPixelH;
 
-      // Calculate DPI based on original source image resolution if available
-      const origWidth = obj.originalWidthPx || obj.width || 1200;
-      const dpi = Math.round(origWidth / Math.max(0.5, widthInches));
+      // Clipped bounding rect intersection with printArea for exact printed physical size
+      const objBound = obj.getBoundingRect(true);
+      const interLeft = Math.max(boxLeftPx, objBound.left);
+      const interTop = Math.max(boxTopPx, objBound.top);
+      const interRight = Math.min(boxLeftPx + boxWidthPx, objBound.left + objBound.width);
+      const interBottom = Math.min(boxTopPx + boxHeightPx, objBound.top + objBound.height);
+      const clippedPxW = Math.max(1, interRight - interLeft);
+      const clippedPxH = Math.max(1, interBottom - interTop);
+
+      const widthInches = Math.max(0.1, Number(Math.min(maxInches.w, clippedPxW * inchesPerPixelW).toFixed(2)));
+      const heightInches = Math.max(0.1, Number(Math.min(maxInches.h, clippedPxH * inchesPerPixelH).toFixed(2)));
+
+      // Effective DPI = originalImageWidthPx / currentPrintWidthInches (unclipped physical width)
+      const origWidth = obj.originalWidthPx || obj.width || 1024;
+      const effectivePrintWidth = Math.max(0.25, rawWInches);
+      const dpi = Math.round(origWidth / effectivePrintWidth);
 
       let qualityRating = 'Good';
       if (dpi >= 300) qualityRating = 'Excellent';
       else if (dpi < 150) qualityRating = 'Bad';
 
-      // Normalized angle (-180 to 180 or 0 to 360)
       let rawAngle = Math.round((obj.angle || 0) % 360);
       if (rawAngle > 180) rawAngle -= 360;
 
-      // Check if object is overflowing printable boundary
-      const objBound = obj.getBoundingRect(true);
       const isOutside =
-        objBound.left < boxLeftPx - 5 ||
-        objBound.top < boxTopPx - 5 ||
-        objBound.left + objBound.width > boxLeftPx + boxWidthPx + 5 ||
-        objBound.top + objBound.height > boxTopPx + boxHeightPx + 5;
+        objBound.left < boxLeftPx - 3 ||
+        objBound.top < boxTopPx - 3 ||
+        objBound.left + objBound.width > boxLeftPx + boxWidthPx + 3 ||
+        objBound.top + objBound.height > boxTopPx + boxHeightPx + 3;
 
       setIsOutsidePrintArea(isOutside);
+      setLiveDpi(dpi);
+      setHasArtworkOnCanvas(true);
 
       return {
         widthInches,
@@ -112,20 +276,28 @@ const FabricCanvas = forwardRef(function FabricCanvas(
         hasArtwork: true,
       };
     },
-    [boxLeftPx, boxTopPx, boxWidthPx, boxHeightPx, printArea.maxWidthInches, printArea.maxHeightInches]
+    [boxLeftPx, boxTopPx, boxWidthPx, boxHeightPx, maxInches.w, maxInches.h]
   );
 
-  // Emit updated metrics to parent
+  // Serialize artwork-only objects (exclude garment mask/shadow/highlight/base layers)
   const emitMetricsUpdate = useCallback(() => {
     const canvas = fabricCanvasRef.current;
     if (!canvas) return;
 
-    const objects = canvas.getObjects();
-    const artworkObj = objects.find((o) => !o.isGuideline);
+    const artworkObjects = canvas.getObjects().filter((o) => !o.isGarmentLayer);
+    const artworkObj = artworkObjects[0];
 
     if (artworkObj) {
       const metrics = calculateMetrics(artworkObj);
-      const canvasJson = canvas.toJSON(['originalWidthPx', 'originalHeightPx', 'assetUrl']);
+      const serializedObjects = artworkObjects.map((o) => {
+        const objData = o.toObject(['originalWidthPx', 'originalHeightPx', 'assetUrl']);
+        delete objData.clipPath; // rebuilt cleanly from config on load
+        return objData;
+      });
+      const canvasJson = {
+        version: fabricLib?.version || '5.3.0',
+        objects: serializedObjects,
+      };
       onMetricsChange({
         ...metrics,
         canvasJson,
@@ -133,6 +305,8 @@ const FabricCanvas = forwardRef(function FabricCanvas(
       });
     } else {
       setIsOutsidePrintArea(false);
+      setHasArtworkOnCanvas(false);
+      setLiveDpi(300);
       onMetricsChange({
         widthInches: 0,
         heightInches: 0,
@@ -144,263 +318,588 @@ const FabricCanvas = forwardRef(function FabricCanvas(
         designImageUrl: '',
       });
     }
-  }, [calculateMetrics, onMetricsChange]);
+  }, [calculateMetrics, fabricLib, onMetricsChange]);
 
-  // Initialize or reconfigure canvas on placement switch
+  // Sync CSS responsive sizing so pointer coordinates stay exact across desktop & mobile
+  const syncResponsiveSize = useCallback(() => {
+    const canvas = fabricCanvasRef.current;
+    const frame = frameRef.current;
+    if (!canvas || !frame) return;
+    const rect = frame.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      canvas.setDimensions(
+        { width: `${rect.width}px`, height: `${rect.height}px` },
+        { cssOnly: true }
+      );
+      canvas.calcOffset();
+      canvas.requestRenderAll();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!frameRef.current) return;
+    const observer = new ResizeObserver(() => {
+      syncResponsiveSize();
+    });
+    observer.observe(frameRef.current);
+    window.addEventListener('resize', syncResponsiveSize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', syncResponsiveSize);
+    };
+  }, [syncResponsiveSize]);
+
+  // Initialize Fabric.js canvas + 3-layer garment stack when placement changes
   useEffect(() => {
     if (!fabricLib || !canvasElRef.current) return;
 
-    // Dispose old canvas if existing
+    let cancelled = false;
+
     if (fabricCanvasRef.current) {
       fabricCanvasRef.current.dispose();
       fabricCanvasRef.current = null;
+      maskLayerRef.current = null;
     }
 
     const canvas = new fabricLib.Canvas(canvasElRef.current, {
-      width: CANVAS_WIDTH,
-      height: CANVAS_HEIGHT,
+      width: logicalW,
+      height: logicalH,
       selection: true,
       preserveObjectStacking: true,
-      backgroundColor: 'transparent',
+      backgroundColor: '#FFFFFF',
     });
 
     fabricCanvasRef.current = canvas;
+    syncResponsiveSize();
 
-    // Attach event listeners for real-time tracking
     canvas.on('object:moving', (e) => {
-      activeObjRef.current = e.target;
-      emitMetricsUpdate();
+      if (e.target && !e.target.isGarmentLayer) {
+        activeObjRef.current = e.target;
+        emitMetricsUpdate();
+      }
     });
-
     canvas.on('object:scaling', (e) => {
-      activeObjRef.current = e.target;
-      emitMetricsUpdate();
+      if (e.target && !e.target.isGarmentLayer) {
+        activeObjRef.current = e.target;
+        emitMetricsUpdate();
+      }
     });
-
     canvas.on('object:rotating', (e) => {
-      activeObjRef.current = e.target;
-      emitMetricsUpdate();
+      if (e.target && !e.target.isGarmentLayer) {
+        activeObjRef.current = e.target;
+        emitMetricsUpdate();
+      }
     });
-
-    canvas.on('object:modified', () => {
-      emitMetricsUpdate();
+    canvas.on('object:modified', (e) => {
+      if (e.target && !e.target.isGarmentLayer) {
+        emitMetricsUpdate();
+      }
     });
-
     canvas.on('selection:created', (e) => {
-      setHasSelection(true);
-      activeObjRef.current = e.selected?.[0] || null;
-      emitMetricsUpdate();
+      const sel = e.selected?.[0];
+      if (sel && !sel.isGarmentLayer) {
+        setHasSelection(true);
+        activeObjRef.current = sel;
+        emitMetricsUpdate();
+      }
     });
-
     canvas.on('selection:updated', (e) => {
-      setHasSelection(true);
-      activeObjRef.current = e.selected?.[0] || null;
-      emitMetricsUpdate();
+      const sel = e.selected?.[0];
+      if (sel && !sel.isGarmentLayer) {
+        setHasSelection(true);
+        activeObjRef.current = sel;
+        emitMetricsUpdate();
+      }
     });
-
     canvas.on('selection:cleared', () => {
       setHasSelection(false);
       activeObjRef.current = null;
     });
 
-    // Load saved canvas state if available for this placement
-    if (savedPlacementData?.canvasJson && Object.keys(savedPlacementData.canvasJson).length > 0) {
-      canvas.loadFromJSON(savedPlacementData.canvasJson, () => {
-        canvas.renderAll();
-        emitMetricsUpdate();
-      });
-    }
+    const layers = placementConfig?.layers || {};
+    const loadAll = async () => {
+      setIsLayersLoading(true);
+      try {
+        const [baseImg, maskImg, shadowImg, highlightImg] = await Promise.all([
+          loadFabricImage(fabricLib, layers.base || ''),
+          loadFabricImage(fabricLib, layers.mask || ''),
+          loadFabricImage(fabricLib, layers.shadow || ''),
+          loadFabricImage(fabricLib, layers.highlight || ''),
+        ]);
+
+        if (cancelled || fabricCanvasRef.current !== canvas) return;
+
+        const configureGarmentLayer = (img, role, extra = {}) => {
+          if (!img) return null;
+          img.set({
+            left: 0,
+            top: 0,
+            scaleX: logicalW / (img.width || logicalW),
+            scaleY: logicalH / (img.height || logicalH),
+            selectable: false,
+            evented: false,
+            hasControls: false,
+            hasBorders: false,
+            excludeFromExport: false,
+            isGarmentLayer: true,
+            layerRole: role,
+            ...extra,
+          });
+          return img;
+        };
+
+        if (baseImg) {
+          canvas.add(configureGarmentLayer(baseImg, 'base'));
+        }
+
+        if (maskImg) {
+          configureGarmentLayer(maskImg, 'mask');
+          maskImg.filters = [
+            new fabricLib.Image.filters.BlendColor({
+              color: canvasHexRef.current,
+              mode: 'multiply',
+              alpha: 1.0,
+            }),
+          ];
+          maskImg.applyFilters();
+          maskLayerRef.current = maskImg;
+          canvas.add(maskImg);
+        }
+
+        if (shadowImg) {
+          canvas.add(
+            configureGarmentLayer(shadowImg, 'shadow', {
+              globalCompositeOperation: 'multiply',
+            })
+          );
+        }
+
+        if (highlightImg) {
+          canvas.add(
+            configureGarmentLayer(highlightImg, 'highlight', {
+              globalCompositeOperation: 'screen',
+              opacity: HIGHLIGHT_OPACITY,
+            })
+          );
+        }
+
+        // Restore saved artwork for this placement
+        const savedJson = savedPlacementRef.current?.canvasJson;
+        if (savedJson && Array.isArray(savedJson.objects) && savedJson.objects.length > 0) {
+          const enlivened = await enlivenWithCors(fabricLib, savedJson.objects);
+          if (!cancelled && fabricCanvasRef.current === canvas) {
+            const clipRect = createPrintClipRect(fabricLib);
+            enlivened.forEach((obj) => {
+              obj.set({
+                clipPath: clipRect,
+                cornerColor: '#f97316',
+                cornerStrokeColor: '#ffffff',
+                cornerSize: 10,
+                transparentCorners: false,
+                borderColor: '#f97316',
+                padding: 4,
+              });
+              canvas.add(obj);
+            });
+          }
+        }
+
+        if (!cancelled && fabricCanvasRef.current === canvas) {
+          enforceLayerOrder(canvas);
+          syncResponsiveSize();
+          emitMetricsUpdate();
+        }
+      } catch (err) {
+        console.error('Failed to load garment layers:', err);
+      } finally {
+        if (!cancelled) {
+          setIsLayersLoading(false);
+        }
+      }
+    };
+
+    loadAll();
 
     return () => {
+      cancelled = true;
       canvas.dispose();
       fabricCanvasRef.current = null;
+      maskLayerRef.current = null;
     };
-  }, [fabricLib, activePlacement]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fabricLib, activePlacement, logicalW, logicalH, placementConfig]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Imperative handle for parent to add uploaded artwork or manipulate canvas
-  useImperativeHandle(ref, () => ({
-    addArtwork: (imageUrl, widthPx = 1200, heightPx = 1200) => {
-      const canvas = fabricCanvasRef.current;
-      if (!canvas || !fabricLib) return;
+  // Dynamic 0ms color switching on existing maskLayer without reloading canvas or resetting design
+  useEffect(() => {
+    const maskImg = maskLayerRef.current;
+    const canvas = fabricCanvasRef.current;
+    if (!maskImg || !canvas || !fabricLib) return;
 
-      // Remove existing artwork on this placement (1 active design per placement rule)
-      const existing = canvas.getObjects().filter((o) => !o.isGuideline);
-      existing.forEach((o) => canvas.remove(o));
+    maskImg.filters = [
+      new fabricLib.Image.filters.BlendColor({
+        color: canvasHex,
+        mode: 'multiply',
+        alpha: 1.0,
+      }),
+    ];
+    maskImg.applyFilters();
+    canvas.requestRenderAll();
+  }, [canvasHex, fabricLib]);
 
-      fabricLib.Image.fromURL(
-        imageUrl,
-        (img) => {
-          if (!img) return;
+  // Shared headless garment + artwork composite renderer (used for Save thumbnails & 300 DPI checkout mockups)
+  const renderCompositeMockupBlob = useCallback(
+    async (targetCfg, placementData, overrideColorHex, mockW = 1000) => {
+      if (!fabricLib) throw new Error('Canvas engine not ready.');
+      const { tLogicalW, tLogicalH, tBoxLeft, tBoxTop, tBoxW, tBoxH } =
+        getPlacementGeometry(targetCfg);
+      const mockH = Math.round((mockW * tLogicalH) / tLogicalW);
+      const mockScale = mockW / tLogicalW;
 
-          img.set({
-            crossOrigin: 'anonymous',
-          });
+      const mockCanvas = new fabricLib.StaticCanvas(null, {
+        width: mockW,
+        height: mockH,
+        backgroundColor: '#FFFFFF',
+      });
 
-          // Store metadata for DPI calculation
-          img.originalWidthPx = widthPx;
-          img.originalHeightPx = heightPx;
-          img.assetUrl = imageUrl;
+      const tLayers = targetCfg?.layers || {};
+      const [baseImg, maskImg, shadowImg, hlImg] = await Promise.all([
+        loadFabricImage(fabricLib, tLayers.base || ''),
+        loadFabricImage(fabricLib, tLayers.mask || ''),
+        loadFabricImage(fabricLib, tLayers.shadow || ''),
+        loadFabricImage(fabricLib, tLayers.highlight || ''),
+      ]);
 
-          // Scale image to fit comfortably within the dashed box (approx 70% of box)
-          const targetW = boxWidthPx * 0.75;
-          const targetH = boxHeightPx * 0.75;
-          const scale = Math.min(targetW / (img.width || 1), targetH / (img.height || 1));
-
-          img.scale(scale);
-
-          // Center inside printable bounding box
-          img.set({
-            left: boxLeftPx + (boxWidthPx - img.getScaledWidth()) / 2,
-            top: boxTopPx + (boxHeightPx - img.getScaledHeight()) / 2,
-            cornerColor: '#f97316',
-            cornerStrokeColor: '#ffffff',
-            cornerSize: 10,
-            transparentCorners: false,
-            borderColor: '#f97316',
-            padding: 4,
-          });
-
-          canvas.add(img);
-          canvas.setActiveObject(img);
-          canvas.renderAll();
-          setHasSelection(true);
-          activeObjRef.current = img;
-          emitMetricsUpdate();
-        },
-        { crossOrigin: 'anonymous' }
-      );
-    },
-
-    deleteActiveObject: () => {
-      const canvas = fabricCanvasRef.current;
-      if (!canvas) return;
-      const activeObj = canvas.getActiveObject();
-      if (activeObj) {
-        canvas.remove(activeObj);
-        canvas.discardActiveObject();
-        canvas.renderAll();
-        setHasSelection(false);
-        emitMetricsUpdate();
-      }
-    },
-
-    centerActiveObject: () => {
-      const canvas = fabricCanvasRef.current;
-      if (!canvas) return;
-      const activeObj = canvas.getActiveObject();
-      if (activeObj) {
-        activeObj.set({
-          left: boxLeftPx + (boxWidthPx - activeObj.getScaledWidth()) / 2,
-          top: boxTopPx + (boxHeightPx - activeObj.getScaledHeight()) / 2,
+      const scaleBg = (img, extra = {}) => {
+        if (!img) return null;
+        img.set({
+          left: 0,
+          top: 0,
+          scaleX: mockW / (img.width || mockW),
+          scaleY: mockH / (img.height || mockH),
+          ...extra,
         });
-        activeObj.setCoords();
-        canvas.renderAll();
-        emitMetricsUpdate();
+        return img;
+      };
+
+      if (baseImg) mockCanvas.add(scaleBg(baseImg));
+      if (maskImg) {
+        scaleBg(maskImg);
+        maskImg.filters = [
+          new fabricLib.Image.filters.BlendColor({
+            color: overrideColorHex || canvasHexRef.current,
+            mode: 'multiply',
+            alpha: 1.0,
+          }),
+        ];
+        maskImg.applyFilters();
+        mockCanvas.add(maskImg);
       }
-    },
 
-    rotateActiveObject: (deg = 45) => {
-      const canvas = fabricCanvasRef.current;
-      if (!canvas) return;
-      const activeObj = canvas.getActiveObject();
-      if (activeObj) {
-        const cur = activeObj.angle || 0;
-        activeObj.rotate((cur + deg) % 360);
-        activeObj.setCoords();
-        canvas.renderAll();
-        emitMetricsUpdate();
+      const objectsData = placementData?.canvasJson?.objects || [];
+      if (objectsData.length > 0) {
+        const mockClip = new fabricLib.Rect({
+          left: tBoxLeft * mockScale,
+          top: tBoxTop * mockScale,
+          width: tBoxW * mockScale,
+          height: tBoxH * mockScale,
+          absolutePositioned: true,
+        });
+
+        const mockObjects = await enlivenWithCors(fabricLib, objectsData);
+        mockObjects.forEach((obj) => {
+          obj.set({
+            left: obj.left * mockScale,
+            top: obj.top * mockScale,
+            scaleX: (obj.scaleX || 1) * mockScale,
+            scaleY: (obj.scaleY || 1) * mockScale,
+            clipPath: mockClip,
+          });
+          mockCanvas.add(obj);
+        });
       }
+
+      if (shadowImg) {
+        mockCanvas.add(scaleBg(shadowImg, { globalCompositeOperation: 'multiply' }));
+      }
+      if (hlImg) {
+        mockCanvas.add(
+          scaleBg(hlImg, { globalCompositeOperation: 'screen', opacity: HIGHLIGHT_OPACITY })
+        );
+      }
+
+      mockCanvas.renderAll();
+      const mockupBlob = await canvasToBlobAsync(mockCanvas.getElement(), 'image/png');
+      mockCanvas.dispose();
+      return mockupBlob;
     },
-  }));
+    [fabricLib]
+  );
 
-  const garmentColorHex = selectedColor?.hex_code || '#F5F5F0';
-  const isWhite =
-    garmentColorHex.toUpperCase() === '#FFFFFF' ||
-    garmentColorHex.toUpperCase() === '#FFF' ||
-    selectedColor?.name?.toLowerCase() === 'white';
+  // Headless export helper for ANY placement (active or inactive)
+  const exportPlacementAssets = useCallback(
+    async (targetCfg, placementData, overrideColorHex) => {
+      if (!fabricLib) throw new Error('Canvas engine not ready.');
+      const objectsData = placementData?.canvasJson?.objects || [];
+      if (!objectsData.length) {
+        throw new Error(`No artwork found on placement ${targetCfg.placement}`);
+      }
 
-  const isDynamicColor = !hasExplicitMockup && Boolean(maskUrl) && !isWhite;
+      const { tLogicalW, tLogicalH, tBoxLeft, tBoxTop, tBoxW, tBoxH, tMaxIn } =
+        getPlacementGeometry(targetCfg);
+
+      // 1. Export transparent print-ready PNG clipped to exact artwork intersection inside printArea
+      const printObjects = await enlivenWithCors(fabricLib, objectsData);
+      let uLeft = Infinity;
+      let uTop = Infinity;
+      let uRight = -Infinity;
+      let uBottom = -Infinity;
+      printObjects.forEach((obj) => {
+        obj.setCoords();
+        const b = obj.getBoundingRect(true);
+        uLeft = Math.min(uLeft, b.left);
+        uTop = Math.min(uTop, b.top);
+        uRight = Math.max(uRight, b.left + b.width);
+        uBottom = Math.max(uBottom, b.top + b.height);
+      });
+
+      const interLeft = Math.max(tBoxLeft, uLeft);
+      const interTop = Math.max(tBoxTop, uTop);
+      const interRight = Math.min(tBoxLeft + tBoxW, uRight);
+      const interBottom = Math.min(tBoxTop + tBoxH, uBottom);
+      const clippedPxW = Math.max(1, interRight - interLeft);
+      const clippedPxH = Math.max(1, interBottom - interTop);
+
+      const widthInches = Math.max(
+        0.1,
+        Number(Math.min(tMaxIn.w, (clippedPxW / Math.max(1, tBoxW)) * tMaxIn.w).toFixed(2))
+      );
+      const heightInches = Math.max(
+        0.1,
+        Number(Math.min(tMaxIn.h, (clippedPxH / Math.max(1, tBoxH)) * tMaxIn.h).toFixed(2))
+      );
+
+      // Render at source density (<= 300 DPI) so backend HighQualityLocalUpscaler handles upscaling
+      const primaryObj = printObjects[0];
+      const origWidth = primaryObj.originalWidthPx || primaryObj.width || 1024;
+      const rawWIn = Math.max(
+        0.25,
+        (primaryObj.getScaledWidth() || clippedPxW) * (tMaxIn.w / Math.max(1, tBoxW))
+      );
+      const sourceDpi = origWidth / rawWIn;
+      const renderDpi = Math.min(300, Math.max(40, sourceDpi));
+
+      const rawRenderW = Math.max(16, Math.round(widthInches * renderDpi));
+      const rawRenderH = Math.max(16, Math.round(heightInches * renderDpi));
+      const capScale = Math.max(rawRenderW, rawRenderH) > 4800 ? 4800 / Math.max(rawRenderW, rawRenderH) : 1;
+      const renderW = Math.max(16, Math.round(rawRenderW * capScale));
+      const renderH = Math.max(16, Math.round(rawRenderH * capScale));
+      const scaleX = renderW / clippedPxW;
+      const scaleY = renderH / clippedPxH;
+
+      const printCanvas = new fabricLib.StaticCanvas(null, {
+        width: renderW,
+        height: renderH,
+        backgroundColor: null,
+      });
+
+      printObjects.forEach((obj) => {
+        obj.set({
+          left: (obj.left - interLeft) * scaleX,
+          top: (obj.top - interTop) * scaleY,
+          scaleX: (obj.scaleX || 1) * scaleX,
+          scaleY: (obj.scaleY || 1) * scaleY,
+          clipPath: undefined,
+        });
+        printCanvas.add(obj);
+      });
+      printCanvas.renderAll();
+      const designBlob = await canvasToBlobAsync(printCanvas.getElement(), 'image/png');
+      printCanvas.dispose();
+
+      // 2. Export full garment + design composite Mockup Preview PNG (1200px wide)
+      const mockupBlob = await renderCompositeMockupBlob(
+        targetCfg,
+        placementData,
+        overrideColorHex,
+        1200
+      );
+
+      return { designBlob, mockupBlob, widthInches, heightInches };
+    },
+    [fabricLib, renderCompositeMockupBlob]
+  );
+
+  // Imperative handle for parent editor
+  useImperativeHandle(
+    ref,
+    () => ({
+      addArtwork: (imageUrl, widthPx = 0, heightPx = 0) => {
+        const canvas = fabricCanvasRef.current;
+        if (!canvas || !fabricLib) return;
+
+        // Remove existing artwork on this placement (1 active artwork per placement)
+        const existing = canvas.getObjects().filter((o) => !o.isGarmentLayer);
+        existing.forEach((o) => canvas.remove(o));
+
+        fabricLib.Image.fromURL(
+          imageUrl,
+          (img) => {
+            if (!img) return;
+
+            const el = img.getElement?.();
+            const natW = widthPx || el?.naturalWidth || img.width || 1024;
+            const natH = heightPx || el?.naturalHeight || img.height || 1024;
+
+            img.originalWidthPx = natW;
+            img.originalHeightPx = natH;
+            img.assetUrl = imageUrl;
+
+            const targetW = boxWidthPx * 0.78;
+            const targetH = boxHeightPx * 0.78;
+            const scale = Math.min(targetW / (img.width || 1), targetH / (img.height || 1));
+
+            img.scale(scale);
+            img.set({
+              left: boxLeftPx + (boxWidthPx - img.getScaledWidth()) / 2,
+              top: boxTopPx + (boxHeightPx - img.getScaledHeight()) / 2,
+              crossOrigin: 'anonymous',
+              clipPath: createPrintClipRect(fabricLib),
+              cornerColor: '#f97316',
+              cornerStrokeColor: '#ffffff',
+              cornerSize: 10,
+              transparentCorners: false,
+              borderColor: '#f97316',
+              padding: 4,
+            });
+
+            canvas.add(img);
+            enforceLayerOrder(canvas);
+            canvas.setActiveObject(img);
+            canvas.requestRenderAll();
+            setHasSelection(true);
+            activeObjRef.current = img;
+            emitMetricsUpdate();
+          },
+          { crossOrigin: 'anonymous' }
+        );
+      },
+
+      deleteActiveObject: () => {
+        const canvas = fabricCanvasRef.current;
+        if (!canvas) return;
+        const activeObj = canvas.getActiveObject();
+        if (activeObj && !activeObj.isGarmentLayer) {
+          canvas.remove(activeObj);
+          canvas.discardActiveObject();
+          canvas.requestRenderAll();
+          setHasSelection(false);
+          emitMetricsUpdate();
+        }
+      },
+
+      centerActiveObject: () => {
+        const canvas = fabricCanvasRef.current;
+        if (!canvas) return;
+        const activeObj = canvas.getActiveObject();
+        if (activeObj && !activeObj.isGarmentLayer) {
+          activeObj.set({
+            left: boxLeftPx + (boxWidthPx - activeObj.getScaledWidth()) / 2,
+            top: boxTopPx + (boxHeightPx - activeObj.getScaledHeight()) / 2,
+          });
+          activeObj.setCoords();
+          canvas.requestRenderAll();
+          emitMetricsUpdate();
+        }
+      },
+
+      rotateActiveObject: (deg = 45) => {
+        const canvas = fabricCanvasRef.current;
+        if (!canvas) return;
+        const activeObj = canvas.getActiveObject();
+        if (activeObj && !activeObj.isGarmentLayer) {
+          const cur = activeObj.angle || 0;
+          activeObj.rotate((cur + deg) % 360);
+          activeObj.setCoords();
+          canvas.requestRenderAll();
+          emitMetricsUpdate();
+        }
+      },
+
+      exportPlacementAssets,
+      capturePreviewBlob: (targetCfg, placementData, overrideColorHex) =>
+        renderCompositeMockupBlob(targetCfg, placementData, overrideColorHex, 600),
+    }),
+    [
+      fabricLib,
+      boxLeftPx,
+      boxTopPx,
+      boxWidthPx,
+      boxHeightPx,
+      createPrintClipRect,
+      enforceLayerOrder,
+      emitMetricsUpdate,
+      exportPlacementAssets,
+      renderCompositeMockupBlob,
+    ]
+  );
+
+  const isVeryLowDpi = hasArtworkOnCanvas && liveDpi < 72;
 
   return (
-    <div className="relative flex flex-col items-center justify-center p-4 select-none">
-      {/* Canvas Frame Container */}
-      <div
-        ref={containerRef}
-        className="relative bg-white dark:bg-neutral-900 rounded-3xl shadow-xl border border-neutral-200 dark:border-neutral-800 overflow-hidden flex items-center justify-center"
-        style={{ width: `${CANVAS_WIDTH}px`, height: `${CANVAS_HEIGHT}px` }}
-      >
-        {/* Layer 1: Garment Base Mockup with Dynamic Color Tinting */}
-        <div
-          className="absolute inset-0 flex items-center justify-center pointer-events-none p-3"
-          style={{ isolation: 'isolate' }}
-        >
-          <div className="relative w-full h-full flex items-center justify-center">
-            {/* Base Garment Mockup Photo */}
-            <img
-              src={mockupUrl}
-              alt="Garment Mockup"
-              className="w-full h-full object-contain filter drop-shadow-md select-none pointer-events-none transition-opacity duration-200"
-            />
-
-            {/* Dynamic Color Tint Overlay (Multiplies fabric area with chosen color, keeping skin, hair, and jeans natural) */}
-            {isDynamicColor && maskUrl && (
-              <div
-                className="absolute inset-0 pointer-events-none transition-colors duration-200"
-                style={{
-                  backgroundColor: garmentColorHex,
-                  mixBlendMode: 'multiply',
-                  WebkitMaskImage: `url("${maskUrl}")`,
-                  maskImage: `url("${maskUrl}")`,
-                  WebkitMaskSize: 'contain',
-                  maskSize: 'contain',
-                  WebkitMaskPosition: 'center',
-                  maskPosition: 'center',
-                  WebkitMaskRepeat: 'no-repeat',
-                  maskRepeat: 'no-repeat',
-                }}
-              />
-            )}
-          </div>
+    <div className="relative flex flex-col items-center justify-center w-full p-2 sm:p-4 select-none">
+      {/* Very Low Source DPI Warning Banner */}
+      {isVeryLowDpi && (
+        <div className="mb-3 w-full max-w-[540px] flex items-center gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-200 shadow-xs">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+          <span>
+            Very low source resolution (<strong>{liveDpi} DPI</strong>). Auto-upscale to <strong>300 DPI</strong> will run on export, though fine details may look soft.
+          </span>
         </div>
+      )}
 
-        {/* Layer 2: Dashed Red Printable Safe Area Box */}
+      {/* Responsive Canvas Frame Container */}
+      <div
+        ref={frameRef}
+        className="relative w-full max-w-[540px] bg-white rounded-3xl shadow-xl border border-neutral-200 dark:border-neutral-800 overflow-hidden"
+        style={{ aspectRatio: `${logicalW} / ${logicalH}` }}
+      >
+        {/* Interactive Fabric.js Canvas (contains 3-layer stack + clipped artwork) */}
+        <canvas ref={canvasElRef} className="block w-full h-full" />
+
+        {/* Loading indicator */}
+        {isLayersLoading && (
+          <div className="absolute inset-0 bg-white/60 flex items-center justify-center pointer-events-none z-20">
+            <div className="text-xs font-semibold text-neutral-500 animate-pulse">
+              Loading garment layers...
+            </div>
+          </div>
+        )}
+
+        {/* Clean Dashed Red Print Area Boundary (no internal text overlay) */}
         <div
           className={cn(
-            'absolute border-2 border-dashed pointer-events-none transition-all duration-200 rounded-xs',
+            'absolute border-2 border-dashed pointer-events-none transition-colors duration-150 z-10',
             isOutsidePrintArea
-              ? 'border-red-500 bg-red-500/10 shadow-lg ring-2 ring-red-500/30'
-              : 'border-red-500/70 hover:border-red-500'
+              ? 'border-red-600 bg-red-500/10 ring-2 ring-red-500/30'
+              : 'border-red-500/75'
           )}
           style={{
-            top: `${printArea.topPct}%`,
-            left: `${printArea.leftPct}%`,
-            width: `${printArea.widthPct}%`,
-            height: `${printArea.heightPct}%`,
+            left: `${printArea.x * 100}%`,
+            top: `${printArea.y * 100}%`,
+            width: `${printArea.w * 100}%`,
+            height: `${printArea.h * 100}%`,
           }}
         >
-          {/* Print Area Label */}
-          <div className="absolute top-1 left-1.5 flex items-center gap-1 bg-white/90 dark:bg-neutral-900/90 backdrop-blur-xs px-2 py-0.5 rounded text-[10px] font-bold text-red-600 dark:text-red-400 uppercase tracking-wider shadow-xs">
-            <span>Print Area</span>
-            <span className="text-neutral-500 font-normal">
-              ({printArea.maxWidthInches}" × {printArea.maxHeightInches}")
-            </span>
-          </div>
-
-          {/* Overflow Warning Badge */}
           {isOutsidePrintArea && (
-            <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-red-600 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 shadow-md whitespace-nowrap animate-bounce">
-              <AlertCircle className="w-3 h-3" /> Exceeds Safe Printable Zone
+            <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-red-600 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 shadow-md whitespace-nowrap">
+              <AlertCircle className="w-3 h-3" /> Clipped to Print Area
             </div>
           )}
         </div>
-
-        {/* Layer 3: Interactive Fabric.js Canvas */}
-        <canvas ref={canvasElRef} className="absolute inset-0 z-10" />
       </div>
 
-      {/* Floating Canvas Quick Controls Bar when Object is Selected */}
+      {/* Floating Canvas Quick Controls Bar when Artwork is Selected */}
       {hasSelection && (
-        <div className="mt-3 flex items-center gap-2 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl px-3 py-1.5 shadow-lg animate-in fade-in zoom-in-95 duration-150 z-20">
+        <div className="mt-3 flex items-center gap-2 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl px-3 py-1.5 shadow-lg z-20">
           <span className="text-[11px] font-semibold text-neutral-500 mr-1">Controls:</span>
           <button
             type="button"

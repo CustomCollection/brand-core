@@ -5,17 +5,16 @@ Handles:
 - Token account management (daily free tokens + purchased balance).
 - Multi-turn conversation management.
 - Execution of configured text-to-text LLM and text-to-image diffusion models.
-- Cloudinary asset upload for reference images and generated artwork.
+- AWS S3 asset upload for reference images and generated artwork.
 - Seamless artwork persistence and token deduction.
 """
 
 import io
 import logging
 import time
-import cloudinary.uploader
-from django.core.files.storage import default_storage
 from django.utils import timezone
 
+from apps.common.s3_storage import PREFIX_AI, upload_bytes_to_s3, upload_file_to_s3
 from .adapters import AIServicePipeline
 from .models import AIConversation, AIMessage, GeneratedArtwork, UserTokenAccount
 
@@ -46,32 +45,18 @@ def get_or_create_token_account(user=None, session_key=""):
 
 
 def upload_reference_image(file_obj):
-    """Uploads a user-supplied reference image to Cloudinary."""
-    try:
-        res = cloudinary.uploader.upload(
-            file_obj,
-            folder="custom_designs/ai_references",
-            resource_type="image",
-        )
-        return res.get("secure_url", "")
-    except Exception:
-        file_path = default_storage.save(f"references/{file_obj.name}", file_obj)
-        return default_storage.url(file_path)
+    """Uploads a user-supplied AI reference image to AWS S3."""
+    return upload_file_to_s3(file_obj, prefix=PREFIX_AI)
 
 
 def upload_generated_artwork(image_bytes, prompt):
-    """Uploads generated artwork bytes to Cloudinary."""
-    try:
-        res = cloudinary.uploader.upload(
-            image_bytes,
-            folder="custom_designs/ai_generated",
-            resource_type="image",
-        )
-        return res.get("secure_url", "")
-    except Exception:
-        buf = io.BytesIO(image_bytes)
-        file_path = default_storage.save(f"ai_artworks/ai_{int(time.time())}.png", buf)
-        return default_storage.url(file_path)
+    """Uploads generated AI artwork bytes to AWS S3."""
+    return upload_bytes_to_s3(
+        data_bytes=image_bytes,
+        prefix=PREFIX_AI,
+        filename=f"ai_{int(time.time())}.png",
+        content_type="image/png",
+    )
 
 
 def _should_allow_background(user_prompt, refined_prompt):
@@ -141,7 +126,7 @@ def process_user_generation_request(
        - Verify token account (must have >= 1 token).
        - Call diffusion model (FLUX.2 Klein 4B) with latest artwork context.
        - Auto-transparentize background for DTG/DTF printing UNLESS user requested background.
-       - Upload to Cloudinary.
+       - Upload to AWS S3.
        - Deduct 1 token (free daily first, then purchased).
        - Save assistant message & GeneratedArtwork.
     """
@@ -279,7 +264,7 @@ def process_user_generation_request(
             "tokens_remaining": token_account.available_tokens,
         }
 
-    # Upload artwork to Cloudinary
+    # Upload artwork to AWS S3
     final_image_url = upload_generated_artwork(
         image_bytes=image_result["image_bytes"],
         prompt=refined_prompt,

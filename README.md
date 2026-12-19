@@ -52,8 +52,8 @@ Built with **Django + DRF** (backend) and **Next.js 15** (frontend).
                           ┌────────────────────────────┼────────────────────────────┐
                           │                            │                            │
                   ┌───────▼───────┐           ┌───────▼───────┐           ┌────────▼────────┐
-                  │  PostgreSQL   │           │  Cloudinary   │           │    Razorpay     │
-                  │  (Database)   │           │  (Images)     │           │    (Payments)   │
+                  │  PostgreSQL   │           │    AWS S3     │           │    Razorpay     │
+                  │  (Database)   │           │ (Print/Media) │           │    (Payments)   │
                   └───────────────┘           └───────────────┘           └─────────────────┘
 ```
 
@@ -73,7 +73,7 @@ Built with **Django + DRF** (backend) and **Next.js 15** (frontend).
 | Frontend | Next.js 15, JavaScript, TailwindCSS v4 |
 | Database | PostgreSQL 16 |
 | Auth | JWT (httpOnly cookies) via SimpleJWT |
-| Images | Cloudinary (Django SDK) |
+| Images | AWS S3 (`boto3`) |
 | Payments | Razorpay + Cash on Delivery |
 | Email | Gmail SMTP |
 | API Docs | drf-spectacular (OpenAPI, Swagger, ReDoc) |
@@ -172,7 +172,8 @@ Copy `.env.example` to `.env` and configure the following:
 | `DJANGO_SECRET_KEY` | Django secret key | ✅ |
 | `DJANGO_ENV` | `development` or `production` | ✅ |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | PostgreSQL connection | ✅ |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary credentials | ✅ |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_STORAGE_BUCKET_NAME`, `AWS_S3_REGION_NAME` | AWS S3 storage credentials | ✅ |
+| `QIKINK_CLIENT_ID`, `QIKINK_SANDBOX_SECRET`, `QIKINK_BASE_URL` | Qikink POD fulfillment credentials | ✅ |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay credentials | ✅ |
 | `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Gmail SMTP credentials | ✅ |
 | `FRONTEND_URL` | Frontend URL for email links | ✅ |

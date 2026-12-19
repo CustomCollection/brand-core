@@ -27,15 +27,15 @@ dj-database-url>=2.2.0
 # Static files for production (Render / WhiteNoise)
 whitenoise>=6.6.0
 
-# Image storage (Cloudinary)
-cloudinary>=1.40
-django-cloudinary-storage>=0.3
+# Image storage (AWS S3)
+boto3>=1.34
 
 # Payment gateway
 razorpay>=1.4
 
 # Image processing
 Pillow>=10.0
+numpy>=1.26
 
 # Production server
 gunicorn>=22.0

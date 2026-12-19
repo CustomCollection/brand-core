@@ -69,6 +69,7 @@ class Order(TimeStampedModel):
         PRINTING = "printing", "Printing"
         PACKED = "packed", "Packed"
         SHIPPED = "shipped", "Shipped"
+        OUT_FOR_DELIVERY = "out_for_delivery", "Out for Delivery"
         DELIVERED = "delivered", "Delivered"
         CANCELLED = "cancelled", "Cancelled"
         RETURNED = "returned", "Returned"
@@ -85,7 +86,7 @@ class Order(TimeStampedModel):
         editable=False,
     )
     status = models.CharField(
-        max_length=10,
+        max_length=24,
         choices=Status.choices,
         default=Status.PENDING,
         db_index=True,
@@ -150,6 +151,11 @@ class OrderItem(models.Model):
     color = models.CharField(max_length=50)
 
     quantity = models.PositiveIntegerField(default=1)
+    design_snapshot = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Immutable custom design snapshot (session id, placements, 300 DPI URLs).",
+    )
 
     class Meta:
         verbose_name = "order item"

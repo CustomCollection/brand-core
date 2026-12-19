@@ -2,7 +2,6 @@
 
 import { useState, useEffect, use } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import {
   ArrowLeft,
   Package,
@@ -14,6 +13,8 @@ import {
   XCircle,
   AlertTriangle,
   X,
+  ExternalLink,
+  RefreshCw,
 } from 'lucide-react';
 import { apiGet, apiPost } from '@/lib/api';
 import { ENDPOINTS } from '@/lib/endpoints';
@@ -24,12 +25,26 @@ import { useToast } from '@/components/ui/Toast';
 import { ORDER_STATUSES, ORDER_STATUS_STEPS } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 
+function formatRelativeSync(iso) {
+  if (!iso) return 'Just created';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return 'Recently';
+  const mins = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 60000));
+  if (mins < 1) return 'Just now';
+  if (mins === 1) return '1 min ago';
+  if (mins < 60) return `${mins} mins ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} hr${hrs > 1 ? 's' : ''} ago`;
+  return formatDate(iso);
+}
+
 const STEP_ICONS = {
   pending: Clock,
   confirmed: CheckCircle,
   printing: Package,
   packed: Package,
   shipped: Truck,
+  out_for_delivery: Truck,
   delivered: CheckCircle,
 };
 
@@ -199,7 +214,7 @@ export default function OrderDetailPage({ params }) {
         <div className='border border-neutral-200 bg-neutral-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3'>
           <div className='flex items-center gap-2.5 text-xs text-text-secondary'>
             <Lock size={15} className='text-neutral-500 flex-shrink-0' />
-            <span>Your order is already printed and can&apos;t be cancelled.</span>
+            <span>Your order is already in production or transit and can&apos;t be cancelled.</span>
           </div>
           <span className='text-[10px] uppercase font-semibold tracking-wider text-neutral-400'>
             Production in progress
@@ -210,9 +225,17 @@ export default function OrderDetailPage({ params }) {
       {/* Status timeline (Responsive with horizontal scrolling on mobile) */}
       {!['cancelled', 'returned'].includes(order.status) && (
         <div className='border border-border p-4 sm:p-6'>
-          <h2 className='text-xs font-semibold uppercase tracking-widest text-text-primary mb-6'>Order Status</h2>
+          <div className='flex flex-wrap items-center justify-between gap-2 mb-6'>
+            <h2 className='text-xs font-semibold uppercase tracking-widest text-text-primary'>Order Status</h2>
+            {order.fulfillment_tracking && (
+              <span className='inline-flex items-center gap-1.5 text-[11px] text-text-muted'>
+                <RefreshCw size={11} />
+                Last updated: {formatRelativeSync(order.fulfillment_tracking.last_synced_at)}
+              </span>
+            )}
+          </div>
           <div className='overflow-x-auto pb-3 sm:pb-0'>
-            <div className='min-w-[480px] sm:min-w-0 relative flex justify-between'>
+            <div className='min-w-[600px] sm:min-w-0 relative flex justify-between'>
               {/* Progress line */}
               <div className='absolute top-4 left-0 right-0 h-px bg-border' />
               <div
@@ -229,7 +252,7 @@ export default function OrderDetailPage({ params }) {
                 const done = idx <= currentStepIndex;
                 const active = idx === currentStepIndex;
                 return (
-                  <div key={step} className='relative flex flex-col items-center gap-2 z-10'>
+                  <div key={step} className='relative flex flex-col items-center gap-2 z-10 px-1'>
                     <div
                       className={cn(
                         'h-8 w-8 rounded-full border-2 flex items-center justify-center bg-background',
@@ -240,7 +263,7 @@ export default function OrderDetailPage({ params }) {
                     </div>
                     <span
                       className={cn(
-                        'text-[10px] font-medium uppercase tracking-wider text-center',
+                        'text-[10px] font-medium uppercase tracking-wider text-center max-w-[84px]',
                         active ? 'text-accent' : done ? 'text-text-primary' : 'text-text-muted'
                       )}
                     >
@@ -276,24 +299,34 @@ export default function OrderDetailPage({ params }) {
         {/* Order items */}
         <div className='border border-border p-6 space-y-4'>
           <h2 className='text-xs font-semibold uppercase tracking-widest text-text-primary'>Items</h2>
-          {(order.items || []).map((item) => (
-            <div key={item.id} className='flex gap-4'>
-              <div className='relative h-16 w-12 flex-shrink-0 bg-surface overflow-hidden'>
-                {item.product_image_url ? (
-                  <Image src={item.product_image_url} alt={item.product_name} fill sizes='48px' className='object-cover' />
-                ) : (
-                  <div className='flex h-full items-center justify-center'><Package size={20} className='text-border' /></div>
-                )}
+          {(order.items || []).map((item) => {
+            const customSessionId = item.design_snapshot?.session_id;
+            const itemHref = customSessionId ? `/design/${customSessionId}` : `/products/${item.product_slug}`;
+            const snapshotPlacements = item.design_snapshot?.placements || [];
+            return (
+              <div key={item.id} className='flex gap-4'>
+                <div className='relative h-16 w-16 flex-shrink-0 bg-surface border border-border/50 overflow-hidden flex items-center justify-center'>
+                  {item.product_image_url ? (
+                    <img src={item.product_image_url} alt={item.product_name} className='w-full h-full object-contain' />
+                  ) : (
+                    <Package size={20} className='text-border' />
+                  )}
+                </div>
+                <div className='flex-1 min-w-0'>
+                  <Link href={itemHref} className='text-sm font-medium text-text-primary hover:text-accent transition-colors block truncate'>
+                    {item.product_name}
+                  </Link>
+                  <p className='text-xs text-text-muted mt-0.5'>{item.size} / {item.color} &times; {item.quantity}</p>
+                  {snapshotPlacements.length > 0 && (
+                    <p className='text-[11px] text-text-muted mt-0.5'>
+                      Prints: {snapshotPlacements.map((p) => `${p.placement.toUpperCase()} (${p.width_inches}"×${p.height_inches}")`).join(', ')}
+                    </p>
+                  )}
+                  <p className='text-sm font-semibold text-text-primary mt-1'>{formatPrice(item.line_total)}</p>
+                </div>
               </div>
-              <div className='flex-1 min-w-0'>
-                <Link href={`/products/${item.product_slug}`} className='text-sm font-medium text-text-primary hover:text-accent transition-colors block truncate'>
-                  {item.product_name}
-                </Link>
-                <p className='text-xs text-text-muted mt-0.5'>{item.size} / {item.color} &times; {item.quantity}</p>
-                <p className='text-sm font-semibold text-text-primary mt-1'>{formatPrice(item.line_total)}</p>
-              </div>
-            </div>
-          ))}
+            );
+          })}
 
           {/* Totals */}
           <div className='border-t border-border pt-4 space-y-1.5'>
@@ -329,17 +362,65 @@ export default function OrderDetailPage({ params }) {
             </div>
           )}
 
-          {/* Shipment tracking */}
-          {order.shipment && (
-            <div className='border border-border p-6'>
-              <h2 className='text-xs font-semibold uppercase tracking-widest text-text-primary mb-4 flex items-center gap-2'>
-                <Truck size={12} className='text-accent' /> Shipment Tracking
+          {/* Fulfillment / Shipment tracking */}
+          {(order.fulfillment_tracking || order.shipment) && (
+            <div className='border border-border p-6 space-y-3'>
+              <h2 className='text-xs font-semibold uppercase tracking-widest text-text-primary flex items-center gap-2'>
+                <Truck size={12} className='text-accent' /> Shipment &amp; Print Tracking
               </h2>
-              <div className='text-sm text-text-secondary space-y-1'>
-                <p>Courier: <span className='text-text-primary font-medium'>{order.shipment.courier}</span></p>
-                <p>Tracking: <span className='text-text-primary font-medium'>{order.shipment.tracking_number}</span></p>
-                {order.shipment.shipped_at && <p>Shipped: {formatDate(order.shipment.shipped_at)}</p>}
-                {order.shipment.delivered_at && <p>Delivered: {formatDate(order.shipment.delivered_at)}</p>}
+              <div className='text-sm text-text-secondary space-y-1.5'>
+                {order.fulfillment_tracking?.qikink_order_id && (
+                  <p>
+                    Fulfillment ID:{' '}
+                    <span className='text-text-primary font-mono font-medium'>
+                      #{order.fulfillment_tracking.qikink_order_id}
+                    </span>
+                  </p>
+                )}
+                {order.fulfillment_tracking?.raw_qikink_status && (
+                  <p>
+                    Provider Stage:{' '}
+                    <span className='text-text-primary font-medium'>
+                      {order.fulfillment_tracking.raw_qikink_status}
+                    </span>
+                  </p>
+                )}
+                {(order.fulfillment_tracking?.courier_name || order.shipment?.courier) && (
+                  <p>
+                    Courier:{' '}
+                    <span className='text-text-primary font-medium'>
+                      {order.fulfillment_tracking?.courier_name || order.shipment?.courier}
+                    </span>
+                  </p>
+                )}
+                {(order.fulfillment_tracking?.awb_number || order.shipment?.tracking_number) && (
+                  <p>
+                    AWB / Tracking:{' '}
+                    <span className='text-text-primary font-mono font-medium'>
+                      {order.fulfillment_tracking?.awb_number || order.shipment?.tracking_number}
+                    </span>
+                  </p>
+                )}
+                {order.shipment?.shipped_at && <p>Shipped: {formatDate(order.shipment.shipped_at)}</p>}
+                {order.shipment?.delivered_at && <p>Delivered: {formatDate(order.shipment.delivered_at)}</p>}
+
+                {order.fulfillment_tracking?.tracking_url && (
+                  <a
+                    href={order.fulfillment_tracking.tracking_url}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    className='inline-flex items-center gap-1.5 mt-2 px-3 py-1.5 bg-neutral-900 text-white text-xs font-semibold uppercase tracking-wider hover:bg-accent transition-colors'
+                  >
+                    <span>Track Shipment</span>
+                    <ExternalLink size={12} />
+                  </a>
+                )}
+
+                {order.fulfillment_tracking?.tracking_mode === 'sandbox' && (
+                  <p className='text-xs text-text-muted pt-1'>
+                    Sandbox mode: Live courier tracking telemetry syncs automatically once switched to Qikink Live.
+                  </p>
+                )}
               </div>
             </div>
           )}

@@ -17,8 +17,11 @@ export default function DesignMetricsPanel({
   onAddArtwork,
   onOpenAIDrawer,
   onSave,
+  onProceedToOrder,
   isSaving,
+  isExportingOrder = false,
   saveStatus,
+  lastSavedAt = '',
 }) {
   const [activeTab, setActiveTab] = useState('design'); // 'design' | 'details'
   const [isUploading, setIsUploading] = useState(false);
@@ -169,31 +172,31 @@ export default function DesignMetricsPanel({
                 </span>
               </div>
 
-              {/* Image DPI */}
+              {/* Source Image DPI & Print Quality */}
               <div className="flex items-center justify-between text-xs py-1 border-b border-neutral-200/60 dark:border-neutral-700/50">
-                <span className="text-neutral-500 font-medium">Image DPI</span>
+                <span className="text-neutral-500 font-medium">Source DPI</span>
                 <span className="font-bold text-neutral-900 dark:text-neutral-100">
                   {metrics?.hasArtwork ? `${metrics.dpi} DPI` : '—'}
                 </span>
               </div>
 
               {/* Design File Quality Rating */}
-              <div className="flex items-center justify-between text-xs py-1 border-b border-neutral-200/60 dark:border-neutral-700/50">
-                <span className="text-neutral-500 font-medium">Design File</span>
-                <div>
+              <div className="flex items-center justify-between gap-2 text-xs py-1 border-b border-neutral-200/60 dark:border-neutral-700/50">
+                <span className="text-neutral-500 font-medium shrink-0">Export Quality</span>
+                <div className="text-right">
                   {!metrics?.hasArtwork ? (
                     <span className="text-neutral-400 text-[11px]">No Design Placed</span>
-                  ) : metrics?.qualityRating === 'Excellent' ? (
+                  ) : metrics?.dpi >= 300 ? (
                     <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full text-[11px]">
-                      <ShieldCheck className="w-3.5 h-3.5" /> Excellent (300+ DPI)
+                      <ShieldCheck className="w-3.5 h-3.5" /> 300+ DPI Print-Ready
                     </span>
-                  ) : metrics?.qualityRating === 'Good' ? (
-                    <span className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-bold bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded-full text-[11px]">
-                      Good (Printable)
+                  ) : metrics?.dpi >= 72 ? (
+                    <span className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-300 font-bold bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded-full text-[11px]">
+                      Auto-upscale to 300 DPI on export
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-bold bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full text-[11px]">
-                      <AlertTriangle className="w-3.5 h-3.5" /> Low DPI
+                    <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-bold bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full text-[11px]">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Soft source (&lt;72 DPI) • Auto-upscales to 300 DPI
                     </span>
                   )}
                 </div>
@@ -271,15 +274,15 @@ export default function DesignMetricsPanel({
                           ? 'border-orange-500 ring-2 ring-orange-500/30 scale-110'
                           : 'border-neutral-300 dark:border-neutral-700'
                       )}
-                      style={{ backgroundColor: color.hex_code }}
+                      style={{ backgroundColor: color.swatch_hex || color.hex_code }}
                     >
                       {isSelected && (
                         <Check
                           className={cn(
                             'w-4 h-4',
-                            color.hex_code?.toLowerCase() === '#ffffff' ||
-                              color.hex_code?.toLowerCase() === '#f5f5f0' ||
-                              color.hex_code?.toLowerCase() === '#e6e6fa'
+                            ['#ffffff', '#fff', '#f5f5f0', '#fffae7', '#e6e6fa', '#ffd5db', '#bffcf7', '#ccf5c9', '#ffdec6'].includes(
+                              (color.swatch_hex || color.hex_code || '').toLowerCase()
+                            )
                               ? 'text-neutral-900'
                               : 'text-white'
                           )}
@@ -363,16 +366,15 @@ export default function DesignMetricsPanel({
           </div>
 
           {/* Save Status Feedback */}
-          {saveStatus === 'saved' && (
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-full animate-in fade-in">
-              <Check className="w-3.5 h-3.5" /> Saved to Cloud
-            </span>
-          )}
-          {saveStatus === 'saving' && (
+          {saveStatus === 'saving' ? (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500">
               <Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving...
             </span>
-          )}
+          ) : saveStatus === 'saved' || lastSavedAt ? (
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-full animate-in fade-in">
+              <Check className="w-3.5 h-3.5" /> {lastSavedAt ? `Saved at ${lastSavedAt}` : 'Saved'}
+            </span>
+          ) : null}
         </div>
 
         {/* Buttons Row */}
@@ -388,16 +390,21 @@ export default function DesignMetricsPanel({
             ) : (
               <Save className="w-4 h-4" />
             )}
-            <span>Save Product</span>
+            <span>Save Design</span>
           </button>
 
           <button
             type="button"
-            onClick={onSave}
-            className="py-3 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-100 text-white dark:text-neutral-900 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer"
+            disabled={isSaving || isExportingOrder}
+            onClick={onProceedToOrder || onSave}
+            className="py-3 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-100 text-white dark:text-neutral-900 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer disabled:opacity-50"
           >
-            <ShoppingBag className="w-4 h-4" />
-            <span>Proceed to Order</span>
+            {isExportingOrder ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <ShoppingBag className="w-4 h-4" />
+            )}
+            <span>{isExportingOrder ? 'Exporting...' : 'Proceed to Order'}</span>
           </button>
         </div>
       </div>

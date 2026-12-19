@@ -32,8 +32,6 @@ THIRD_PARTY_APPS = [
     "corsheaders",
     "django_filters",
     "drf_spectacular",
-    "cloudinary",
-    "cloudinary_storage",
 ]
 
 LOCAL_APPS = [
@@ -167,6 +165,9 @@ MEDIA_ROOT = BASE_DIR / "media"
 # Default primary key field type
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Allow Django Admin inlines with large SKU matrices (e.g., 170+ ProviderProductMapping rows)
+DATA_UPLOAD_MAX_NUMBER_FIELDS = config("DATA_UPLOAD_MAX_NUMBER_FIELDS", default=10000, cast=int)
+
 # Django REST Framework
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
@@ -200,13 +201,11 @@ SIMPLE_JWT = {
     "AUTH_COOKIE_DOMAIN": config("JWT_COOKIE_DOMAIN", default=None),
 }
 
-# Cloudinary
-CLOUDINARY_STORAGE = {
-    "CLOUD_NAME": config("CLOUDINARY_CLOUD_NAME", default=""),
-    "API_KEY": config("CLOUDINARY_API_KEY", default=""),
-    "API_SECRET": config("CLOUDINARY_API_SECRET", default=""),
-}
-DEFAULT_FILE_STORAGE = "cloudinary_storage.storage.MediaCloudinaryStorage"
+# AWS S3 Storage (Media & Print Assets)
+AWS_ACCESS_KEY_ID = config("AWS_ACCESS_KEY_ID", default="")
+AWS_SECRET_ACCESS_KEY = config("AWS_SECRET_ACCESS_KEY", default="")
+AWS_STORAGE_BUCKET_NAME = config("AWS_STORAGE_BUCKET_NAME", default="")
+AWS_S3_REGION_NAME = config("AWS_S3_REGION_NAME", default="ap-south-1")
 
 # Email (base — overridden per environment)
 EMAIL_HOST = config("EMAIL_HOST", default="smtp.gmail.com")
@@ -284,3 +283,8 @@ BACKEND_URL = config("BACKEND_URL", default="http://localhost:8000")
 # Razorpay
 RAZORPAY_KEY_ID = config("RAZORPAY_KEY_ID", default="")
 RAZORPAY_KEY_SECRET = config("RAZORPAY_KEY_SECRET", default="")
+
+# Qikink Fulfillment (Phase 1: Sandbox DTF)
+QIKINK_CLIENT_ID = config("QIKINK_CLIENT_ID", default="")
+QIKINK_SANDBOX_SECRET = config("QIKINK_SANDBOX_SECRET", default="")
+QIKINK_BASE_URL = config("QIKINK_BASE_URL", default="https://sandbox.qikink.com").rstrip("/")

@@ -69,6 +69,17 @@ class DesignSession(TimeStampedModel):
         related_name="+",
     )
     title = models.CharField(max_length=200, default="Untitled Custom Tee")
+    preview_thumbnail_url = models.CharField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Composite Cloudinary thumbnail URL generated on Save",
+    )
+    is_saved = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="True once explicitly saved by the user or ordered",
+    )
     status = models.CharField(
         max_length=20,
         choices=Status.choices,

@@ -5,6 +5,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.fulfillment.services import sync_order_tracking
+
 from .serializers import CheckoutSerializer, OrderDetailSerializer, OrderListSerializer
 from .services import cancel_order, create_order, get_order_detail, get_user_orders
 
@@ -42,14 +44,32 @@ class OrderListView(generics.ListAPIView):
 
 
 class OrderDetailView(APIView):
-    """Retrieve a specific order by order number."""
+    """Retrieve a specific order by order number and trigger 15-minute TTL tracking sync."""
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request, order_number):
         order = get_order_detail(request.user, order_number)
-        serializer = OrderDetailSerializer(order)
+        tracking = sync_order_tracking(order)
+        serializer = OrderDetailSerializer(order, context={"fulfillment_tracking": tracking})
         return Response(serializer.data)
+
+
+class OrderTrackingView(APIView):
+    """Explicitly query/sync tracking status for an order (respects 15-minute TTL)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, order_number):
+        order = get_order_detail(request.user, order_number)
+        tracking = sync_order_tracking(order)
+        return Response(
+            {
+                "order_number": order.order_number,
+                "status": order.status,
+                "fulfillment_tracking": tracking,
+            }
+        )
 
 
 class CancelOrderView(APIView):

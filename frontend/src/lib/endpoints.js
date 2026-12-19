@@ -79,6 +79,7 @@ export const ENDPOINTS = {
     CHECKOUT: '/orders/checkout/',
     LIST: '/orders/',
     DETAIL: (orderNumber) => `/orders/${orderNumber}/`,
+    TRACK: (orderNumber) => `/orders/${orderNumber}/track/`,
     CANCEL: (orderNumber) => `/orders/${orderNumber}/cancel/`,
   },
   PAYMENTS: {

@@ -56,6 +56,7 @@ async function request(endpoint, options = {}) {
     headers: customHeaders = {},
     cache,
     next: nextOptions,
+    signal,
     isRetry = false,
   } = options;
 
@@ -80,6 +81,7 @@ async function request(endpoint, options = {}) {
 
   if (cache) config.cache = cache;
   if (nextOptions) config.next = nextOptions;
+  if (signal) config.signal = signal;
 
   const url = endpoint.startsWith('http')
     ? endpoint
@@ -89,6 +91,9 @@ async function request(endpoint, options = {}) {
   try {
     response = await fetch(url, config);
   } catch (_networkError) {
+    if (_networkError?.name === 'AbortError') {
+      throw _networkError;
+    }
     throw new ApiError(
       'Network error — please check your connection.',
       0,

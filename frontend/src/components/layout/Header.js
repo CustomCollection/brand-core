@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils';
 export default function Header({ initialSiteConfig = null }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, isLoading: authLoading, logout } = useAuth();
   const { totalItems, openCart } = useCart();
   const { count: wishlistCount } = useWishlist();
 
@@ -183,7 +183,7 @@ export default function Header({ initialSiteConfig = null }) {
 
                 {/* Custom Design Studio Navigation Link */}
                 <Link
-                  href='/design'
+                  href={!authLoading && !user ? '/login?next=/design' : '/design'}
                   className={cn(
                     'ml-6 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest transition-colors py-2 group cursor-pointer',
                     pathname.startsWith('/design')
@@ -196,6 +196,15 @@ export default function Header({ initialSiteConfig = null }) {
                     Custom
                   </span>
                 </Link>
+
+                {user && (
+                  <Link
+                    href='/design#saved'
+                    className='ml-5 text-xs font-semibold uppercase tracking-widest text-text-primary hover:text-accent transition-colors py-2 cursor-pointer whitespace-nowrap'
+                  >
+                    Saved Designs
+                  </Link>
+                )}
               </nav>
             </div>
 
@@ -281,6 +290,12 @@ export default function Header({ initialSiteConfig = null }) {
                             className='block px-4 py-2 text-sm text-text-primary hover:bg-surface transition-colors'
                           >
                             My Profile
+                          </Link>
+                          <Link
+                            href='/design#saved'
+                            className='block px-4 py-2 text-sm text-text-primary hover:bg-surface transition-colors'
+                          >
+                            Saved Designs
                           </Link>
                           <Link
                             href='/account/orders'
@@ -420,7 +435,7 @@ export default function Header({ initialSiteConfig = null }) {
 
             {/* Mobile Design Studio Link */}
             <Link
-              href='/design'
+              href={!authLoading && !user ? '/login?next=/design' : '/design'}
               onClick={() => setIsMobileOpen(false)}
               className='flex items-center justify-between border-b border-border px-6 py-4 text-sm font-semibold uppercase tracking-widest text-text-primary hover:bg-surface hover:text-accent transition-colors'
             >
@@ -438,6 +453,13 @@ export default function Header({ initialSiteConfig = null }) {
                     className='block text-sm font-medium text-text-primary mb-2 hover:text-accent transition-colors'
                   >
                     My Profile
+                  </Link>
+                  <Link
+                    href='/design#saved'
+                    onClick={() => setIsMobileOpen(false)}
+                    className='block text-sm font-medium text-text-primary mb-2 hover:text-accent transition-colors'
+                  >
+                    Saved Designs
                   </Link>
                   <Link
                     href='/account/orders'
@@ -487,25 +509,9 @@ export default function Header({ initialSiteConfig = null }) {
                     Create Account
                   </Link>
                 </div>
-                  )}
-                </div>
-
-                {/* Custom Design Studio Navigation Link */}
-                <Link
-                  href='/design'
-                  className={cn(
-                    'ml-6 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest transition-colors py-2 group cursor-pointer',
-                    pathname.startsWith('/design')
-                      ? 'text-accent font-bold'
-                      : 'text-text-primary hover:text-accent'
-                  )}
-                >
-                  <span>Design</span>
-                  <span className='inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-accent/15 text-accent'>
-                    Custom
-                  </span>
-                </Link>
-              </nav>
+              )}
+            </div>
+          </nav>
         </div>
       )}
     </>

@@ -1,27 +1,32 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { apiGet, apiPost } from '@/lib/api';
 import { DESIGN_ENDPOINTS } from '@/lib/designEndpoints';
 
+function formatSavedClock(isoOrNow) {
+  const dt = isoOrNow ? new Date(isoOrNow) : new Date();
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
 /**
  * useDesignSession hook
- * Manages full lifecycle of an active design editor session:
- * - Session data retrieval
- * - Category details, available colors, sizes, printing methods
- * - Per-placement canvas state across the 6 placements (fr, bk, lp, rp, ls, rs)
- * - Live metrics (width, height, dpi, quality, angle)
- * - Autosave & manual save
+ * Manages full lifecycle of an auth-gated design editor session:
+ * - Session retrieval & full multi-placement canvas re-hydration
+ * - Category, colors, sizes, printing method, editable title
+ * - Persistent Save (with composite preview thumbnail upload & 'Saved at HH:MM')
+ * - Unified Order & Qikink fulfillment submission
  */
-export default function useDesignSession(sessionId) {
+export default function useDesignSession(sessionId, enabled = true) {
   const [session, setSession] = useState(null);
+  const [title, setTitle] = useState('');
   const [category, setCategory] = useState(null);
   const [selectedColor, setSelectedColor] = useState(null);
   const [selectedSize, setSelectedSize] = useState(null);
   const [selectedPrintingMethod, setSelectedPrintingMethod] = useState(null);
   const [activePlacement, setActivePlacement] = useState('fr');
 
-  // Per-placement canvas & design states
   const [placementsState, setPlacementsState] = useState({
     fr: { hasArtwork: false, canvasJson: null, widthInches: 0, heightInches: 0, dpi: 300, qualityRating: 'Good', rotationAngle: 0, previewUrl: '' },
     bk: { hasArtwork: false, canvasJson: null, widthInches: 0, heightInches: 0, dpi: 300, qualityRating: 'Good', rotationAngle: 0, previewUrl: '' },
@@ -43,16 +48,21 @@ export default function useDesignSession(sessionId) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null); // 'saved' | 'saving' | 'error' | null
+  const [lastSavedAt, setLastSavedAt] = useState('');
   const [error, setError] = useState(null);
 
-  // Load session from backend
   const loadSession = useCallback(async () => {
-    if (!sessionId) return;
+    if (!sessionId || !enabled) return;
     setIsLoading(true);
     setError(null);
     try {
       const data = await apiGet(DESIGN_ENDPOINTS.DESIGNER.SESSION_DETAIL(sessionId));
       setSession(data);
+      setTitle(data.title || '');
+      if (data.is_saved && data.updated_at) {
+        setLastSavedAt(formatSavedClock(data.updated_at));
+      }
+
       if (data.category_detail) {
         setCategory(data.category_detail);
       }
@@ -76,7 +86,6 @@ export default function useDesignSession(sessionId) {
         setSelectedPrintingMethod(data.category_detail.printing_methods[0]);
       }
 
-      // Populate existing placement data
       if (data.placements && Array.isArray(data.placements)) {
         setPlacementsState((prev) => {
           const next = { ...prev };
@@ -105,13 +114,14 @@ export default function useDesignSession(sessionId) {
     } finally {
       setIsLoading(false);
     }
-  }, [sessionId]);
+  }, [sessionId, enabled]);
 
   useEffect(() => {
-    loadSession();
-  }, [loadSession]);
+    if (enabled) {
+      loadSession();
+    }
+  }, [enabled, loadSession]);
 
-  // Update metrics when placement changes
   useEffect(() => {
     const current = placementsState[activePlacement];
     if (current) {
@@ -126,19 +136,15 @@ export default function useDesignSession(sessionId) {
     }
   }, [activePlacement, placementsState]);
 
-  // Callback from FabricCanvas whenever objects are moved, scaled, rotated, or modified
   const updatePlacementMetrics = useCallback(
     (placementCode, metrics) => {
-      setPlacementsState((prev) => {
-        const updated = {
-          ...prev,
-          [placementCode]: {
-            ...prev[placementCode],
-            ...metrics,
-          },
-        };
-        return updated;
-      });
+      setPlacementsState((prev) => ({
+        ...prev,
+        [placementCode]: {
+          ...prev[placementCode],
+          ...metrics,
+        },
+      }));
 
       if (placementCode === activePlacement) {
         setActiveMetrics((prev) => ({
@@ -150,57 +156,128 @@ export default function useDesignSession(sessionId) {
     [activePlacement]
   );
 
-  // Save session payload to backend
-  const saveSession = useCallback(async () => {
-    if (!sessionId) return;
-    setIsSaving(true);
-    setSaveStatus('saving');
-    try {
-      const placementsPayload = Object.keys(placementsState).map((code) => {
-        const item = placementsState[code];
-        return {
-          placement: code,
-          has_artwork: !!item.hasArtwork,
-          canvas_json: item.canvasJson || {},
-          design_image_url: item.designImageUrl || '',
-          preview_mockup_url: item.previewUrl || '',
-          width_inches: item.widthInches || 0,
-          height_inches: item.heightInches || 0,
-          dpi: item.dpi || 300,
-          rotation_angle: item.rotationAngle || 0,
-          quality_rating: item.qualityRating || 'Good',
+  // Save session persistently with optional composite thumbnail upload
+  const saveSession = useCallback(
+    async ({ titleOverride, thumbnailBlob } = {}) => {
+      if (!sessionId) return;
+      setIsSaving(true);
+      setSaveStatus('saving');
+      setError(null);
+      try {
+        const placementsPayload = Object.keys(placementsState).map((code) => {
+          const item = placementsState[code];
+          return {
+            placement: code,
+            has_artwork: !!item.hasArtwork,
+            canvas_json: item.canvasJson || {},
+            design_image_url:
+              item.designImageUrl && !String(item.designImageUrl).startsWith('blob:')
+                ? item.designImageUrl
+                : '',
+            preview_mockup_url:
+              item.previewUrl && !String(item.previewUrl).startsWith('blob:')
+                ? item.previewUrl
+                : '',
+            width_inches: item.widthInches || 0,
+            height_inches: item.heightInches || 0,
+            dpi: item.dpi || 300,
+            rotation_angle: item.rotationAngle || 0,
+            quality_rating: item.qualityRating || 'Good',
+          };
+        });
+
+        const cleanTitle = (
+          titleOverride ??
+          (title || `${category?.name || 'Custom Tee'}${selectedColor?.name ? ` — ${selectedColor.name}` : ''}`)
+        ).trim();
+
+        const payload = {
+          title: cleanTitle,
+          selected_color: selectedColor?.id || null,
+          selected_size: selectedSize?.id || null,
+          selected_printing_method: selectedPrintingMethod?.id || null,
+          placements: placementsPayload,
         };
-      });
 
-      const payload = {
-        selected_color: selectedColor?.id || null,
-        selected_size: selectedSize?.id || null,
-        selected_printing_method: selectedPrintingMethod?.id || null,
-        placements: placementsPayload,
-      };
+        let res;
+        if (thumbnailBlob) {
+          const formData = new FormData();
+          formData.append('payload', JSON.stringify(payload));
+          formData.append('thumbnail_file', thumbnailBlob, 'preview_thumb.png');
+          res = await apiPost(DESIGN_ENDPOINTS.DESIGNER.SESSION_SAVE(sessionId), formData);
+        } else {
+          res = await apiPost(DESIGN_ENDPOINTS.DESIGNER.SESSION_SAVE(sessionId), payload);
+        }
 
-      const res = await apiPost(DESIGN_ENDPOINTS.DESIGNER.SESSION_SAVE(sessionId), payload);
-      setSaveStatus('saved');
-      setTimeout(() => setSaveStatus(null), 3500);
-      return res;
-    } catch (err) {
-      setSaveStatus('error');
-      setError(err.message || 'Failed to save design.');
-      throw err;
-    } finally {
-      setIsSaving(false);
-    }
-  }, [sessionId, placementsState, selectedColor, selectedSize, selectedPrintingMethod]);
+        if (res?.session) {
+          setSession(res.session);
+          setTitle(res.session.title || cleanTitle);
+        }
+        setLastSavedAt(formatSavedClock(res?.session?.updated_at));
+        setSaveStatus('saved');
+        return res;
+      } catch (err) {
+        setSaveStatus('error');
+        setError(err.message || 'Failed to save design.');
+        throw err;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [sessionId, placementsState, title, category, selectedColor, selectedSize, selectedPrintingMethod]
+  );
 
-  // Upload an image asset to the backend
   const uploadArtworkFile = useCallback(async (file) => {
     const formData = new FormData();
     formData.append('file', file);
     return await apiPost(DESIGN_ENDPOINTS.DESIGNER.UPLOAD_ASSET, formData);
   }, []);
 
+  const exportPlacementFiles = useCallback(
+    async (placementCode, designBlob, mockupBlob, widthInches, heightInches) => {
+      if (!sessionId) throw new Error('No active design session.');
+      const formData = new FormData();
+      formData.append('placement', placementCode);
+      formData.append('design_file', designBlob, `${placementCode}_print_300dpi.png`);
+      formData.append('mockup_file', mockupBlob, `${placementCode}_mockup.png`);
+      if (widthInches) formData.append('width_inches', String(widthInches));
+      if (heightInches) formData.append('height_inches', String(heightInches));
+      const res = await apiPost(
+        DESIGN_ENDPOINTS.DESIGNER.SESSION_EXPORT_PLACEMENT(sessionId),
+        formData
+      );
+      setPlacementsState((prev) => ({
+        ...prev,
+        [placementCode]: {
+          ...prev[placementCode],
+          designImageUrl: res.design_link || prev[placementCode]?.designImageUrl,
+          previewUrl: res.mockup_link || prev[placementCode]?.previewUrl,
+          widthInches: res.width_inches ?? prev[placementCode]?.widthInches,
+          heightInches: res.height_inches ?? prev[placementCode]?.heightInches,
+          dpi: res.dpi ?? prev[placementCode]?.dpi,
+          designCode: res.design_code || prev[placementCode]?.designCode,
+        },
+      }));
+      return res;
+    },
+    [sessionId]
+  );
+
+  const submitUnifiedOrder = useCallback(
+    async (orderDetails) => {
+      if (!sessionId) throw new Error('No active design session.');
+      return await apiPost(DESIGN_ENDPOINTS.FULFILLMENT.SUBMIT_DESIGN_ORDER, {
+        session_id: sessionId,
+        ...orderDetails,
+      });
+    },
+    [sessionId]
+  );
+
   return {
     session,
+    title,
+    setTitle,
     category,
     selectedColor,
     setSelectedColor,
@@ -216,9 +293,12 @@ export default function useDesignSession(sessionId) {
     isLoading,
     isSaving,
     saveStatus,
+    lastSavedAt,
     error,
     saveSession,
     uploadArtworkFile,
+    exportPlacementFiles,
+    submitUnifiedOrder,
     reloadSession: loadSession,
   };
 }

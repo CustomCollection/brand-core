@@ -40,7 +40,7 @@ backend/
 - **Serializers for validation only**: Serializers handle validation and serialization, not business logic.
 - **Consistent API responses**: All responses are wrapped in `{status, data, message}` format via custom renderers.
 - **Print-on-Demand**: No inventory management or stock tracking — products are printed on demand.
-- **Cloudinary for images**: Image files are stored on Cloudinary; only URLs are persisted in PostgreSQL.
+- **AWS S3 for images & print files**: Artwork, thumbnails, and 300 DPI print files are stored on AWS S3; only URLs are persisted in PostgreSQL.
 
 ## Getting Started
 
@@ -48,7 +48,7 @@ backend/
 
 - Python 3.12+
 - PostgreSQL 15+
-- A Cloudinary account (for image storage)
+- An AWS S3 bucket (for media and 300 DPI print asset storage)
 
 ### Local Development Setup
 
@@ -107,9 +107,13 @@ Create a `.env` file in the `backend/` directory with the following variables:
 | `DB_PASSWORD` | PostgreSQL password | `postgres` |
 | `DB_HOST` | PostgreSQL host | `localhost` |
 | `DB_PORT` | PostgreSQL port | `5432` |
-| `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name | `""` |
-| `CLOUDINARY_API_KEY` | Cloudinary API key | `""` |
-| `CLOUDINARY_API_SECRET` | Cloudinary API secret | `""` |
+| `AWS_ACCESS_KEY_ID` | AWS IAM access key for S3 | `""` |
+| `AWS_SECRET_ACCESS_KEY` | AWS IAM secret key for S3 | `""` |
+| `AWS_STORAGE_BUCKET_NAME` | Public-read S3 bucket name | `""` |
+| `AWS_S3_REGION_NAME` | AWS S3 region (e.g. `ap-south-1`) | `ap-south-1` |
+| `QIKINK_CLIENT_ID` | Qikink API client ID | `""` |
+| `QIKINK_SANDBOX_SECRET` | Qikink API secret | `""` |
+| `QIKINK_BASE_URL` | Qikink API base URL (`https://sandbox.qikink.com` or `https://api.qikink.com`) | `https://sandbox.qikink.com` |
 | `EMAIL_HOST_USER` | Gmail address for SMTP | `""` |
 | `EMAIL_HOST_PASSWORD` | Gmail app password | `""` |
 | `DEFAULT_FROM_EMAIL` | Sender email address | `noreply@customcollection.com` |
@@ -192,7 +196,7 @@ flake8
 - **Framework**: Django 5.1 + Django REST Framework
 - **Auth**: JWT via httpOnly cookies (SimpleJWT)
 - **Database**: PostgreSQL
-- **Image Storage**: Cloudinary
+- **Image & Print Storage**: AWS S3 (`boto3`)
 - **Payments**: Razorpay
 - **API Docs**: drf-spectacular (OpenAPI 3.0)
 - **Server**: Gunicorn (production)

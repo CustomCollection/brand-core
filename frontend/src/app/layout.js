@@ -71,17 +71,8 @@ export default async function RootLayout({ children }) {
     getSiteConfig(),
   ]);
 
-  const favicon = config?.favicon_url || config?.logo_url;
-
   return (
     <html lang='en' className={inter.variable}>
-      <head>
-        <link rel='preconnect' href='https://fonts.googleapis.com' />
-        <link rel='preconnect' href='https://fonts.gstatic.com' crossOrigin='anonymous' />
-        {favicon && <link rel='icon' href={favicon} />}
-        {favicon && <link rel='shortcut icon' href={favicon} />}
-        {favicon && <link rel='apple-touch-icon' href={favicon} />}
-      </head>
       <body className='font-sans antialiased'>
         <AuthProvider>
           <ToastProvider>

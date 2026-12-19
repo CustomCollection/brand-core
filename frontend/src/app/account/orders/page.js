@@ -55,19 +55,38 @@ export default function OrdersPage() {
         <div className='space-y-3'>
           {orders.map((order) => {
             const statusConfig = ORDER_STATUSES[order.status] || { label: order.status, color: 'default' };
+            const itemSummary = order.primary_item;
             return (
               <Link
                 key={order.id}
                 href={`/account/orders/${order.order_number}`}
-                className='flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-border p-5 hover:border-accent transition-colors group'
+                className='flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-border p-4 sm:p-5 hover:border-accent transition-colors group'
               >
-                <div className='space-y-1'>
-                  <p className='text-sm font-semibold text-text-primary group-hover:text-accent transition-colors'>
-                    {order.order_number}
-                  </p>
-                  <p className='text-xs text-text-muted'>
-                    {formatDateShort(order.created_at)} · {order.item_count} item{order.item_count !== 1 ? 's' : ''}
-                  </p>
+                <div className='flex items-center gap-4 min-w-0'>
+                  <div className='w-14 h-14 bg-surface border border-border/60 shrink-0 overflow-hidden flex items-center justify-center'>
+                    {order.preview_image_url ? (
+                      <img
+                        src={order.preview_image_url}
+                        alt={itemSummary?.product_name || order.order_number}
+                        className='w-full h-full object-contain'
+                      />
+                    ) : (
+                      <Package size={22} className='text-text-muted' />
+                    )}
+                  </div>
+                  <div className='space-y-1 min-w-0'>
+                    <p className='text-sm font-semibold text-text-primary group-hover:text-accent transition-colors'>
+                      {order.order_number}
+                    </p>
+                    {itemSummary && (
+                      <p className='text-xs text-text-secondary truncate'>
+                        {itemSummary.product_name} · {itemSummary.color} / {itemSummary.size} × {itemSummary.quantity}
+                      </p>
+                    )}
+                    <p className='text-xs text-text-muted'>
+                      {formatDateShort(order.created_at)} · {order.item_count} item{order.item_count !== 1 ? 's' : ''}
+                    </p>
+                  </div>
                 </div>
                 <div className='flex items-center justify-between sm:justify-end gap-4 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40'>
                   <span className='text-sm font-semibold text-text-primary'>

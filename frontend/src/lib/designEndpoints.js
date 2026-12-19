@@ -12,6 +12,7 @@ export const DESIGN_ENDPOINTS = {
     CATEGORY_PLACEMENTS: (slug) => `/catalog/categories/${slug}/placements/`,
     PRINTING_METHODS: '/catalog/printing-methods/',
     PLACEMENTS: '/catalog/placements/',
+    CALIBRATE_PLACEMENT: '/catalog/calibrate-placement/',
   },
 
   // Fabric.js Design Editor (Phase 3)
@@ -19,6 +20,7 @@ export const DESIGN_ENDPOINTS = {
     SESSIONS: '/designer/sessions/',
     SESSION_DETAIL: (id) => `/designer/sessions/${id}/`,
     SESSION_SAVE: (id) => `/designer/sessions/${id}/save/`,
+    SESSION_EXPORT_PLACEMENT: (id) => `/designer/sessions/${id}/export-placement/`,
     SESSION_PLACEMENTS: (id) => `/designer/sessions/${id}/placements/`,
     PLACEMENT_DETAIL: (sessionId, placement) =>
       `/designer/sessions/${sessionId}/placements/${placement}/`,
@@ -41,9 +43,10 @@ export const DESIGN_ENDPOINTS = {
     VERIFY_TOKEN_PAYMENT: '/ai-studio/tokens/verify-payment/',
   },
 
-  // Fulfillment & Tracking (Phase 5)
+  // Fulfillment & Tracking (Phase 1 Sandbox + Phase 2 Tracking)
   FULFILLMENT: {
     SUBMIT_ORDER: '/fulfillment/submit/',
+    SUBMIT_DESIGN_ORDER: '/fulfillment/submit-design-order/',
     ORDER_STATUS: (orderId) => `/fulfillment/orders/${orderId}/status/`,
   },
 };
