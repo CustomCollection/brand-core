@@ -10,6 +10,8 @@ import io
 import json
 import logging
 import random
+import re
+from collections import deque
 import requests
 from decouple import config
 from PIL import Image, ImageDraw, ImageChops
@@ -17,46 +19,92 @@ from PIL import Image, ImageDraw, ImageChops
 logger = logging.getLogger(__name__)
 
 
+def _sanitize_diffusion_prompt(prompt: str) -> str:
+    """Remove negative garment/mockup phrases that cause FLUX to draw t-shirts or mockups."""
+    cleaned = str(prompt or "").strip()
+    patterns = [
+        r",?\s*\bno\s+t-?shirt\s*(?:mockup)?s?\b",
+        r",?\s*\bno\s+shirt\s*(?:mockup)?s?\b",
+        r",?\s*\bno\s+mannequins?\b",
+        r",?\s*\bno\s+white\s+square\s+box(?:es)?\b",
+        r",?\s*\bno\s+background\s+frame\b",
+        r"\bprofessional\s+t-?shirt\s+graphic\s+design\b",
+        r"\bt-?shirt\s+printing\b",
+        r"\bapparel\s+graphic\b",
+    ]
+    for pat in patterns:
+        cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned)
+    return cleaned.strip(" ,.")
+
+
+def _clean_assistant_reply(reply: str) -> str:
+    """Strip internal prompt debug blocks or code fences from user-visible chat replies."""
+    text = str(reply or "").strip()
+    text = re.sub(r"\[Artwork generated with prompt:[^\]]*\]", "", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"```json\s*|\s*```", "", text, flags=re.IGNORECASE)
+    return text.strip()
+
+
 def process_transparency_fast(image_bytes, allow_background=False):
     """
-    Ensures generated artwork has a true transparent background for DTG/DTF printing,
-    UNLESS the user explicitly requested a background scene (e.g. landscape, sea background).
-
-    If allow_background is True:
-        Returns raw image bytes without stripping background.
-    If allow_background is False:
-        Detects if borders/corners are light/white (>220) and creates an RGBA alpha mask
-        using fast C-level Pillow operations (takes ~0.1s for 1024x1024).
+    Ensures generated artwork has a true transparent background for DTG/DTF printing
+    via border flood-fill so inner white highlights remain intact, UNLESS the user
+    explicitly requested a background scene.
     """
     if allow_background:
         return image_bytes
 
     try:
+        import numpy as np
+
         img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
-        w, h = img.size
+        arr = np.asarray(img, dtype=np.uint8).copy()
+        h, w, _ = arr.shape
+        if h == 0 or w == 0:
+            return image_bytes
 
-        # Sample border corner pixels
-        corners = [
-            img.getpixel((0, 0)),
-            img.getpixel((w - 1, 0)),
-            img.getpixel((0, h - 1)),
-            img.getpixel((w - 1, h - 1)),
-        ]
-        avg_r = sum(c[0] for c in corners) / 4
-        avg_g = sum(c[1] for c in corners) / 4
-        avg_b = sum(c[2] for c in corners) / 4
+        rgb = arr[..., :3].astype(np.int16)
+        cmin = rgb.min(axis=2)
+        cmax = rgb.max(axis=2)
+        is_near_white = (cmin > 224) & ((cmax - cmin) < 28)
 
-        # If background corners are predominantly light/white (> 220 in RGB channels)
-        if avg_r > 220 and avg_g > 220 and avg_b > 220:
-            r, g, b, a = img.split()
-            # Mark near-white pixels (threshold: > 235)
-            mask_r = r.point(lambda p: 255 if p > 235 else 0)
-            mask_g = g.point(lambda p: 255 if p > 235 else 0)
-            mask_b = b.point(lambda p: 255 if p > 235 else 0)
-            white_mask = ImageChops.darker(ImageChops.darker(mask_r, mask_g), mask_b)
-            # Invert: white background becomes alpha 0, design content remains alpha 255
-            alpha = ImageChops.invert(white_mask)
-            img.putalpha(alpha)
+        # Only strip white if borders actually look white/light
+        border_white_ratio = (
+            is_near_white[0, :].mean()
+            + is_near_white[-1, :].mean()
+            + is_near_white[:, 0].mean()
+            + is_near_white[:, -1].mean()
+        ) / 4.0
+
+        if border_white_ratio > 0.35:
+            visited = np.zeros((h, w), dtype=bool)
+            q = deque()
+            for x in range(w):
+                if is_near_white[0, x]:
+                    visited[0, x] = True
+                    q.append((0, x))
+                if is_near_white[h - 1, x] and not visited[h - 1, x]:
+                    visited[h - 1, x] = True
+                    q.append((h - 1, x))
+            for y in range(1, h - 1):
+                if is_near_white[y, 0] and not visited[y, 0]:
+                    visited[y, 0] = True
+                    q.append((y, 0))
+                if is_near_white[y, w - 1] and not visited[y, w - 1]:
+                    visited[y, w - 1] = True
+                    q.append((y, w - 1))
+
+            while q:
+                cy, cx = q.popleft()
+                for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                    if 0 <= ny < h and 0 <= nx < w and not visited[ny, nx] and is_near_white[ny, nx]:
+                        visited[ny, nx] = True
+                        q.append((ny, nx))
+
+            arr[visited, 3] = 0
+            img = Image.fromarray(arr, mode="RGBA")
 
         buf = io.BytesIO()
         img.save(buf, format="PNG")
@@ -142,73 +190,60 @@ class CloudflareTextAdapter(BaseTextAdapter):
         }
 
         system_instruction = (
-            "You are an expert creative director and apparel graphic designer for CustomCollection.\n"
-            "Your job is to understand the customer's design needs, converse naturally, and engineer an accurate, "
-            "print-ready prompt for our text-to-image diffusion model (FLUX.2).\n\n"
+            "You are an expert creative director and digital illustration planner for CustomCollection.\n"
+            "Your job is to converse helpfully with the customer and output strict JSON with an intent and, "
+            "when creating/editing artwork, a standalone image prompt for FLUX.2.\n\n"
             "--- STEP 1: USER INTENT CLASSIFICATION ---\n"
-            "Determine the user's intent:\n"
-            "1. 'chat': The user is greeting (e.g. 'hi', 'hello', 'hey', 'what's up', 'how are you'), chit-chatting, asking a general question, "
-            "or sending a message that is NOT a request to create or modify an artwork.\n"
-            "2. 'generate_image': The user is describing an artwork concept, requesting a design, or asking to modify, refine, "
-            "rotate, shift, recolor, or continue from previous design instructions in this chat.\n\n"
+            "1. 'chat': Greetings ('hi', 'hello', 'hey'), general questions ('what type of images can you design?', "
+            "'how does printing work?', 'what sizes do you have?', 'thanks'), or conversational questions NOT asking to draw or edit an image.\n"
+            "2. 'generate_image': User asks to create an illustration/graphic OR asks to edit/modify/convert "
+            "('make it png', 'transparent background', 'make it darker', 'rotate it', 'change color') from the current chat design.\n\n"
             "--- STEP 2: IF INTENT IS 'chat' ---\n"
-            "- Set 'intent' to 'chat'.\n"
-            "- Set 'refined_prompt' to empty string \"\".\n"
-            "- Provide a warm, concise assistant reply (1-2 sentences) asking the user what kind of design, theme, character, "
-            "or style they would like to create for their custom t-shirt.\n\n"
+            "- Set 'intent' to 'chat' and 'refined_prompt' to \"\".\n"
+            "- Give a concise, helpful reply (1-2 sentences).\n\n"
             "--- STEP 3: IF INTENT IS 'generate_image' ---\n"
             "- Set 'intent' to 'generate_image'.\n"
-            "- MULTI-TURN CONTINUITY & CONTEXT PRESERVATION:\n"
-            "  * If previous designs or prompts exist in this chat (e.g. previous artwork was a tiger face), YOU MUST MAINTAIN "
-            "the core subject and visual style across turns!\n"
-            "  * If the user asks for an adjustment (e.g. 'shift that tiger bit left side so I can see right side of the tiger also', "
-            "'only want face', 'change color to emerald green'), DO NOT switch to a different subject or generate a full body! "
-            "Keep the subject as a close-up TIGER FACE ONLY, adjusting only the perspective/angle/attributes requested.\n"
-            "  * Give the highest weight to the user's latest instruction.\n"
-            "- BACKGROUND CONTROL:\n"
-            "  * By default, designs are isolated transparent stickers for t-shirt printing.\n"
-            "  * BUT IF THE USER EXPLICITLY REQUESTS A BACKGROUND (e.g. 'proper sea background', 'with sunset background', 'beach landscape', 'scenery', 'not a sticker'), "
-            "DO NOT specify 'transparent background' or 'isolated cutout'! Instead, describe the full scene and environment requested.\n"
-            "- T-SHIRT PRINTING OPTIMIZATION (DTG & DTF):\n"
-            "  * When no background is requested: specify 'isolated subject, pure transparent background, sharp vector contour cutout, zero background, "
-            "no white square box, no background frame, no t-shirt mockup, no mannequin, vibrant colors, 300 DPI print quality'.\n"
-            "  * When background IS requested: specify 'vibrant colors, 300 DPI print quality, high detail apparel graphic, no t-shirt mockup, no mannequin'.\n"
-            "- SAFETY & COPYRIGHT TRANSLATION:\n"
-            "  * If the user mentions trademarked characters (e.g. 'Spider-Man', 'Mickey', 'Nike'), DO NOT output the trademarked name, "
-            "as it will be blocked by safety filters. Translate into an artistic original description "
-            "(e.g. 'dynamic comic-book arachnid hero in red and blue webbed suit').\n"
-            "- SEARCH & RECOMMENDATION TAGS:\n"
-            "  * Generate 3 to 6 concise, lowercase search tags summarizing the subject, theme, style, and visual elements.\n"
-            "  * Example: for 'a tiger face with deep colors', tags should be [\"tiger\", \"tiger face\", \"feline\", \"wildlife\", \"vector\"].\n"
-            "  * Return them in a 'tags' list of strings in the JSON.\n\n"
-            "--- OUTPUT FORMAT ---\n"
-            "Respond ONLY with valid JSON in this exact structure:\n"
+            "- NEVER include '[Artwork generated with prompt: ...]' or JSON snippets inside 'assistant_reply'. Keep 'assistant_reply' natural and concise (1-2 sentences).\n"
+            "- MULTI-TURN CONTINUITY:\n"
+            "  * If there is a Previous Artwork Concept in context, PRESERVE its exact core subject, characters, pose, and composition across turns!\n"
+            "  * When the user requests a follow-up change (e.g. 'make it darker', 'make it png type', 'transparent background'), "
+            "rewrite the COMPLETE standalone 'refined_prompt' keeping the previous subject intact while applying the change.\n"
+            "- DIFFUSION PROMPT RULES (CRITICAL FOR FLUX.2):\n"
+            "  * NEVER write negative garment words like 'no t-shirt', 'no mockup', 'no mannequin', 't-shirt design', or 'apparel graphic' in 'refined_prompt'! "
+            "Diffusion models draw words even after 'no'. Describe ONLY the 2D artwork itself.\n"
+            "  * When NO full scene background is requested (or user asks for PNG / transparent / sticker): "
+            "end 'refined_prompt' with 'standalone centered 2D vector illustration sticker, crisp contour edges, isolated on pure solid white backdrop, vibrant colors'.\n"
+            "  * When a full scene background IS requested (e.g. 'beach sunset background', 'sea scenery'): "
+            "describe the full scene and end with '2D digital illustration artwork, rich vibrant colors, high detail'.\n"
+            "- COPYRIGHT SAFETY: Replace trademarked brand/hero names with original visual descriptions.\n"
+            "- TAGS: 3 to 6 concise lowercase descriptive tags in 'tags'.\n\n"
+            "--- OUTPUT FORMAT (RAW JSON ONLY, NO MARKDOWN FENCES OR EXTRA TEXT) ---\n"
             "{\n"
             '  "intent": "chat" | "generate_image",\n'
-            '  "assistant_reply": "<friendly concise message to user>",\n'
-            '  "refined_prompt": "<standalone prompt for FLUX.2 Klein 4B, or empty string if intent is chat>",\n'
+            '  "assistant_reply": "<friendly concise reply to user, no prompt debug text>",\n'
+            '  "refined_prompt": "<complete standalone visual prompt for FLUX.2, or empty string if chat>",\n'
             '  "tags": ["tag1", "tag2", "tag3"]\n'
             "}"
         )
 
         messages = [{"role": "system", "content": system_instruction}]
 
-        # Include prior conversation history for context continuity
+        # Include clean prior conversation turns (strip any legacy bracketed prompt tags)
         for msg in conversation_history[-8:]:
             role = "user" if msg.role == "user" else "assistant"
-            msg_text = msg.content
-            if msg.role == "assistant" and msg.generation_metadata and "prompt_used" in msg.generation_metadata:
-                msg_text += f"\n[Artwork generated with prompt: {msg.generation_metadata['prompt_used']}]"
-            messages.append({"role": role, "content": msg_text})
+            msg_text = _clean_assistant_reply(msg.content) if role == "assistant" else (msg.content or "")
+            if msg_text:
+                messages.append({"role": role, "content": msg_text})
 
-        # Context details about latest artwork & reference image
+        # Pass previous artwork visual context separately (not inside assistant messages)
         context_notes = []
         if latest_artwork_prompt:
-            context_notes.append(f"Most Recent Artwork in Chat: Generated using prompt: \"{latest_artwork_prompt}\"")
-        if latest_artwork_url:
-            context_notes.append(f"Most Recent Artwork URL: {latest_artwork_url}")
+            clean_prev_prompt = _sanitize_diffusion_prompt(latest_artwork_prompt)
+            context_notes.append(
+                f'CONTEXT - Previous Artwork Prompt (preserve this subject for follow-up edits): "{clean_prev_prompt}"'
+            )
         if reference_image_url:
-            context_notes.append(f"User Attached Reference Image: {reference_image_url}")
+            context_notes.append(f"CONTEXT - User Attached Reference Image URL: {reference_image_url}")
 
         current_content = f"Latest User Request: {user_prompt}"
         if context_notes:
@@ -219,7 +254,7 @@ class CloudflareTextAdapter(BaseTextAdapter):
         payload = {
             "messages": messages,
             "max_tokens": 1500,
-            "temperature": 0.7,
+            "temperature": 0.4,
         }
 
         # Generous 60s timeout for GLM-4.7-Flash reasoning
@@ -245,43 +280,62 @@ class CloudflareTextAdapter(BaseTextAdapter):
 
         intent = "generate_image"
         assistant_reply = "Here is your custom design artwork!"
-        refined_prompt = user_prompt
+        refined_prompt = ""
         tags = []
 
         if raw_text:
             try:
                 clean_text = raw_text.strip()
-                if "```json" in clean_text:
-                    clean_text = clean_text.split("```json")[1].split("```")[0].strip()
-                elif "```" in clean_text:
-                    clean_text = clean_text.split("```")[1].split("```")[0].strip()
+                json_match = re.search(r"\{.*\}", clean_text, re.DOTALL)
+                if json_match:
+                    clean_text = json_match.group(0)
                 parsed = json.loads(clean_text)
                 intent = parsed.get("intent", "generate_image")
-                assistant_reply = parsed.get("assistant_reply", assistant_reply)
-                refined_prompt = parsed.get("refined_prompt", "")
+                assistant_reply = _clean_assistant_reply(parsed.get("assistant_reply", assistant_reply)) or assistant_reply
+                refined_prompt = str(parsed.get("refined_prompt", "") or "").strip()
                 if isinstance(parsed.get("tags"), list):
                     tags = [str(t).strip().lower() for t in parsed["tags"] if str(t).strip()]
-                if intent == "generate_image" and not refined_prompt:
-                    refined_prompt = user_prompt
             except Exception as e:
-                logger.warning(f"Failed to parse GLM JSON output: {e}. Raw: {raw_text[:100]}")
-                # Fallback heuristic for greetings
-                greetings = ["hi", "hii", "hiii", "hello", "hey", "what's up", "whats up", "howdy"]
-                if user_prompt.lower().strip() in greetings or len(user_prompt.split()) <= 2:
+                logger.warning(f"Failed to parse GLM JSON output: {e}. Raw: {raw_text[:150]}")
+                bracket_match = re.search(r"\[Artwork generated with prompt:\s*([^\]]+)\]", raw_text, re.IGNORECASE | re.DOTALL)
+                greetings = ["hi", "hii", "hiii", "hello", "hey", "what's up", "whats up", "howdy", "thanks", "thank you"]
+                q_prefixes = ("what ", "how ", "why ", "when ", "where ", "can you ", "do you ")
+                low_prompt = user_prompt.lower().strip()
+                if not bracket_match and (
+                    low_prompt in greetings
+                    or (len(user_prompt.split()) <= 2 and not latest_artwork_prompt)
+                    or (low_prompt.endswith("?") and low_prompt.startswith(q_prefixes) and "make" not in low_prompt and "png" not in low_prompt)
+                ):
                     intent = "chat"
-                    assistant_reply = "Hi there! What kind of custom apparel design would you like to create today?"
+                    assistant_reply = _clean_assistant_reply(raw_text) or "Hi there! What kind of custom artwork would you like to create today?"
                     refined_prompt = ""
                     tags = []
                 else:
                     intent = "generate_image"
-                    assistant_reply = raw_text
-                    refined_prompt = user_prompt
-                    tags = [w.strip().lower() for w in user_prompt.split() if len(w) > 2 and w.isalpha()][:5]
+                    assistant_reply = _clean_assistant_reply(raw_text) or "I have updated your design artwork!"
+                    if bracket_match:
+                        refined_prompt = bracket_match.group(1).strip()
+                    elif latest_artwork_prompt:
+                        refined_prompt = f"{_sanitize_diffusion_prompt(latest_artwork_prompt)}, {user_prompt}"
+                    else:
+                        refined_prompt = user_prompt
+                    tags = [w.strip().lower() for w in refined_prompt.split() if len(w) > 2 and w.isalpha()][:5]
+
+        if intent == "generate_image":
+            if not refined_prompt:
+                refined_prompt = (
+                    f"{_sanitize_diffusion_prompt(latest_artwork_prompt)}, {user_prompt}"
+                    if latest_artwork_prompt
+                    else user_prompt
+                )
+            refined_prompt = _sanitize_diffusion_prompt(refined_prompt)
+        else:
+            refined_prompt = ""
 
         return {
             "intent": intent,
             "refined_prompt": refined_prompt,
-            "assistant_reply": assistant_reply,
+            "assistant_reply": _clean_assistant_reply(assistant_reply),
             "tags": tags,
             "provider": "cloudflare",
             "model": self.model,
@@ -393,18 +447,17 @@ class CloudflareImageAdapter(BaseImageAdapter):
             "Authorization": f"Bearer {self.api_token}",
         }
 
-        # Optimized prompt depending on whether user requested an environmental background
+        # Positive-only visual prompt (never mention t-shirt/mockup/mannequin or FLUX draws one)
+        clean_prompt = _sanitize_diffusion_prompt(prompt) or prompt
         if allow_background:
             apparel_prompt = (
-                f"{prompt}, high quality detailed apparel graphic with complete scene background, "
-                f"vibrant saturated colors, 300 DPI, no t-shirt mockup, no mannequin"
+                f"{clean_prompt}, crisp high-detail 2D digital illustration artwork, "
+                f"rich vibrant saturated ink colors, full scene background"
             )
         else:
             apparel_prompt = (
-                f"{prompt}, professional t-shirt graphic design, isolated on pure transparent background, "
-                f"sharp clean vector cutout contour, vibrant saturated ink colors, "
-                f"suitable for DTG (Direct-to-Garment) and DTF (Direct-to-Film) printing, 300 DPI, "
-                f"zero background elements, no white square backdrop, no background box, no t-shirt mockup, no mannequin"
+                f"{clean_prompt}, standalone centered 2D vector illustration sticker, "
+                f"isolated subject on pure solid white backdrop, sharp clean contour edges, vibrant ink colors"
             )
 
         data = {

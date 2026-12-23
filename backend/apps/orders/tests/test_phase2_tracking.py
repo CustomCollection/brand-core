@@ -3,8 +3,9 @@ Phase 2 unit & integration tests for Unified Order Flow and 15-Minute TTL Qikink
 """
 
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+import razorpay
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -22,6 +23,7 @@ from apps.fulfillment.services import (
     sync_order_tracking,
 )
 from apps.orders.models import Order, OrderItem, Shipment
+from apps.payments.models import Payment
 from apps.products.models import Color, Size
 
 User = get_user_model()
@@ -295,3 +297,99 @@ class Phase2OrderAndTrackingTests(TestCase):
         sbx_data = res.json()["data"]
         self.assertEqual(sbx_data["fulfillment_tracking"]["tracking_mode"], "sandbox")
         self.assertEqual(sbx_data["fulfillment_tracking"]["sync_reason"], "sandbox_unavailable")
+
+    @override_settings(
+        QIKINK_VERIFY_ASSET_URLS=False,
+        RAZORPAY_KEY_ID="rzp_test_key",
+        RAZORPAY_KEY_SECRET="rzp_test_secret",
+    )
+    @patch("apps.fulfillment.services.get_razorpay_client")
+    @patch("apps.fulfillment.services.QikinkAdapter.get_access_token", return_value="mock-token")
+    @patch("apps.fulfillment.services.requests.post")
+    def test_prepaid_razorpay_flow_verifies_before_qikink_and_avoids_ghost_orders(
+        self, mock_post, _mock_token, mock_rzp_client_fn
+    ):
+        rzp_client = MagicMock()
+        rzp_client.order.create.return_value = {"id": "order_RzpTest123"}
+        rzp_client.order.fetch.return_value = {
+            "id": "order_RzpTest123",
+            "amount": 69800,  # 599 + 99 shipping = 698.00 INR
+            "notes": {"session_id": str(self.session.id)},
+        }
+        mock_rzp_client_fn.return_value = rzp_client
+
+        # 1. Create Prepaid Razorpay order: NO platform Order or Qikink call yet
+        res_create = self.client.post(
+            "/api/v1/fulfillment/create-prepaid-payment/",
+            {
+                "session_id": str(self.session.id),
+                "address_id": self.address.id,
+                "size_id": self.size.id,
+                "quantity": 1,
+                "gateway": "Prepaid",
+                "idempotency_key": "prepaid-idem-1",
+            },
+            format="json",
+        )
+        self.assertEqual(res_create.status_code, 200)
+        self.assertEqual(res_create.json()["data"]["razorpay_order_id"], "order_RzpTest123")
+        self.assertEqual(res_create.json()["data"]["amount"], 69800)
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertEqual(FulfillmentOrder.objects.count(), 0)
+        mock_post.assert_not_called()
+
+        # 2. Invalid signature rejects without creating Order or calling Qikink
+        rzp_client.utility.verify_payment_signature.side_effect = razorpay.errors.SignatureVerificationError("bad sig")
+        res_bad = self.client.post(
+            "/api/v1/fulfillment/verify-prepaid-payment/",
+            {
+                "session_id": str(self.session.id),
+                "address_id": self.address.id,
+                "size_id": self.size.id,
+                "quantity": 1,
+                "gateway": "Prepaid",
+                "idempotency_key": "prepaid-idem-1",
+                "razorpay_order_id": "order_RzpTest123",
+                "razorpay_payment_id": "pay_Bad1",
+                "razorpay_signature": "bad_sig",
+            },
+            format="json",
+        )
+        self.assertEqual(res_bad.status_code, 400)
+        self.assertEqual(Order.objects.count(), 0)
+        mock_post.assert_not_called()
+
+        # 3. Valid signature verifies payment, submits to Qikink, and creates paid Payment + Order
+        rzp_client.utility.verify_payment_signature.side_effect = None
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json.return_value = {
+            "message": "Order created successfully",
+            "order_id": 77889900,
+            "status_code": "200",
+        }
+        res_ok = self.client.post(
+            "/api/v1/fulfillment/verify-prepaid-payment/",
+            {
+                "session_id": str(self.session.id),
+                "address_id": self.address.id,
+                "size_id": self.size.id,
+                "quantity": 1,
+                "gateway": "Prepaid",
+                "idempotency_key": "prepaid-idem-1",
+                "razorpay_order_id": "order_RzpTest123",
+                "razorpay_payment_id": "pay_Valid123",
+                "razorpay_signature": "valid_sig",
+            },
+            format="json",
+        )
+        self.assertEqual(res_ok.status_code, 201)
+        data = res_ok.json()["data"]
+        self.assertEqual(data["qikink_order_id"], "77889900")
+        self.assertEqual(Order.objects.count(), 1)
+        order = Order.objects.first()
+        self.assertEqual(order.status, Order.Status.CONFIRMED)
+        pay = Payment.objects.get(order=order)
+        self.assertEqual(pay.method, "razorpay")
+        self.assertEqual(pay.status, "paid")
+        self.assertEqual(pay.razorpay_payment_id, "pay_Valid123")
+        mock_post.assert_called_once()

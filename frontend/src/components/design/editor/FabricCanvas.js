@@ -15,37 +15,84 @@ import { cn } from '@/lib/utils';
 const LOGICAL_WIDTH = 600;
 const HIGHLIGHT_OPACITY = 0.2;
 
-function loadFabricImage(fabricLib, url) {
+function loadFabricImage(fabricLib, url, allowCacheBust = true) {
   return new Promise((resolve, reject) => {
     if (!url) {
       resolve(null);
       return;
     }
-    fabricLib.Image.fromURL(
-      url,
-      (img, isError) => {
-        if (isError || !img) {
-          reject(new Error(`Failed to load image: ${url}`));
-        } else {
-          resolve(img);
-        }
-      },
-      { crossOrigin: 'anonymous' }
-    );
+    const tryLoad = (attemptUrl, canRetry) => {
+      fabricLib.Image.fromURL(
+        attemptUrl,
+        (img, isError) => {
+          const el = img?.getElement?.();
+          const hasDims = Boolean(
+            img && !isError && ((img.width > 0 && img.height > 0) || (el?.naturalWidth > 0 && el?.naturalHeight > 0))
+          );
+          if (hasDims) {
+            if ((!img.width || !img.height) && el?.naturalWidth && el?.naturalHeight) {
+              img.set({ width: el.naturalWidth, height: el.naturalHeight });
+            }
+            resolve(img);
+            return;
+          }
+          if (canRetry && allowCacheBust && !attemptUrl.startsWith('data:') && !attemptUrl.startsWith('blob:')) {
+            const sep = attemptUrl.includes('?') ? '&' : '?';
+            tryLoad(`${attemptUrl}${sep}_cb=${Date.now()}`, false);
+            return;
+          }
+          reject(new Error(`Failed to load image with valid dimensions: ${url}`));
+        },
+        { crossOrigin: 'anonymous' }
+      );
+    };
+    tryLoad(url, true);
   });
 }
 
-function enlivenWithCors(fabricLib, objectsData) {
+async function enlivenWithCors(fabricLib, objectsData) {
+  const validData = Array.isArray(objectsData)
+    ? objectsData.filter((o) => !(o?.type === 'image' && (!o.width || !o.height) && !o.assetUrl && !o.src))
+    : [];
+
   return new Promise((resolve) => {
     fabricLib.util.enlivenObjects(
-      objectsData,
-      (objs) => {
-        objs.forEach((o) => {
-          if (o?.type === 'image') {
-            o.set({ crossOrigin: 'anonymous' });
-          }
-        });
-        resolve(objs);
+      validData,
+      async (objs) => {
+        const healed = await Promise.all(
+          objs.map(async (o) => {
+            if (o?.type === 'image') {
+              o.set({ crossOrigin: 'anonymous', minScaleLimit: 0.02 });
+              if (!o.width || !o.height) {
+                const reloadUrl = o.assetUrl || o.getSrc?.() || o.src;
+                if (reloadUrl) {
+                  try {
+                    const fresh = await loadFabricImage(fabricLib, reloadUrl);
+                    if (fresh) {
+                      fresh.set({
+                        left: o.left || 0,
+                        top: o.top || 0,
+                        scaleX: Math.max(0.05, o.scaleX || 0.3),
+                        scaleY: Math.max(0.05, o.scaleY || 0.3),
+                        angle: o.angle || 0,
+                        originalWidthPx: o.originalWidthPx || fresh.width,
+                        originalHeightPx: o.originalHeightPx || fresh.height,
+                        assetUrl: reloadUrl,
+                        minScaleLimit: 0.02,
+                      });
+                      return fresh;
+                    }
+                  } catch {
+                    return null;
+                  }
+                }
+                return null;
+              }
+            }
+            return o;
+          })
+        );
+        resolve(healed.filter(Boolean));
       },
       ''
     );
@@ -380,6 +427,8 @@ const FabricCanvas = forwardRef(function FabricCanvas(
     });
     canvas.on('object:scaling', (e) => {
       if (e.target && !e.target.isGarmentLayer) {
+        if ((e.target.scaleX || 0) < 0.02) e.target.set('scaleX', 0.02);
+        if ((e.target.scaleY || 0) < 0.02) e.target.set('scaleY', 0.02);
         activeObjRef.current = e.target;
         emitMetricsUpdate();
       }
@@ -492,11 +541,11 @@ const FabricCanvas = forwardRef(function FabricCanvas(
             enlivened.forEach((obj) => {
               obj.set({
                 clipPath: clipRect,
-                cornerColor: '#f97316',
-                cornerStrokeColor: '#ffffff',
+                cornerColor: '#C9A96E',
+                cornerStrokeColor: '#0A0A0A',
                 cornerSize: 10,
                 transparentCorners: false,
-                borderColor: '#f97316',
+                borderColor: '#C9A96E',
                 padding: 4,
               });
               canvas.add(obj);
@@ -732,55 +781,68 @@ const FabricCanvas = forwardRef(function FabricCanvas(
   useImperativeHandle(
     ref,
     () => ({
-      addArtwork: (imageUrl, widthPx = 0, heightPx = 0) => {
+      addArtwork: async (imageUrl, widthPx = 0, heightPx = 0) => {
         const canvas = fabricCanvasRef.current;
-        if (!canvas || !fabricLib) return;
+        if (!canvas || !fabricLib || !imageUrl) return;
 
-        // Remove existing artwork on this placement (1 active artwork per placement)
-        const existing = canvas.getObjects().filter((o) => !o.isGarmentLayer);
-        existing.forEach((o) => canvas.remove(o));
+        try {
+          const img = await loadFabricImage(fabricLib, imageUrl);
+          if (!img || fabricCanvasRef.current !== canvas) return;
 
-        fabricLib.Image.fromURL(
-          imageUrl,
-          (img) => {
-            if (!img) return;
+          const el = img.getElement?.();
+          const imgW = img.width || el?.naturalWidth || widthPx;
+          const imgH = img.height || el?.naturalHeight || heightPx;
+          if (!imgW || !imgH) {
+            throw new Error('Loaded artwork image has invalid 0x0 dimensions.');
+          }
 
-            const el = img.getElement?.();
-            const natW = widthPx || el?.naturalWidth || img.width || 1024;
-            const natH = heightPx || el?.naturalHeight || img.height || 1024;
+          if (!img.width || !img.height) {
+            img.set({ width: imgW, height: imgH });
+          }
 
-            img.originalWidthPx = natW;
-            img.originalHeightPx = natH;
-            img.assetUrl = imageUrl;
+          const natW = widthPx || el?.naturalWidth || imgW;
+          const natH = heightPx || el?.naturalHeight || imgH;
 
-            const targetW = boxWidthPx * 0.78;
-            const targetH = boxHeightPx * 0.78;
-            const scale = Math.min(targetW / (img.width || 1), targetH / (img.height || 1));
+          img.originalWidthPx = natW;
+          img.originalHeightPx = natH;
+          img.assetUrl = imageUrl;
 
-            img.scale(scale);
-            img.set({
-              left: boxLeftPx + (boxWidthPx - img.getScaledWidth()) / 2,
-              top: boxTopPx + (boxHeightPx - img.getScaledHeight()) / 2,
-              crossOrigin: 'anonymous',
-              clipPath: createPrintClipRect(fabricLib),
-              cornerColor: '#f97316',
-              cornerStrokeColor: '#ffffff',
-              cornerSize: 10,
-              transparentCorners: false,
-              borderColor: '#f97316',
-              padding: 4,
-            });
+          // Remove existing artwork only after the replacement loads cleanly
+          const existing = canvas.getObjects().filter((o) => !o.isGarmentLayer);
+          existing.forEach((o) => canvas.remove(o));
 
-            canvas.add(img);
-            enforceLayerOrder(canvas);
-            canvas.setActiveObject(img);
-            canvas.requestRenderAll();
-            setHasSelection(true);
-            activeObjRef.current = img;
-            emitMetricsUpdate();
-          },
-          { crossOrigin: 'anonymous' }
-        );
+          const targetW = boxWidthPx * 0.78;
+          const targetH = boxHeightPx * 0.78;
+          const scale = Math.max(
+            0.02,
+            Math.min(targetW / imgW, targetH / imgH)
+          );
+
+          img.scale(scale);
+          img.set({
+            left: boxLeftPx + (boxWidthPx - img.getScaledWidth()) / 2,
+            top: boxTopPx + (boxHeightPx - img.getScaledHeight()) / 2,
+            crossOrigin: 'anonymous',
+            clipPath: createPrintClipRect(fabricLib),
+            minScaleLimit: 0.02,
+            cornerColor: '#C9A96E',
+            cornerStrokeColor: '#0A0A0A',
+            cornerSize: 10,
+            transparentCorners: false,
+            borderColor: '#C9A96E',
+            padding: 4,
+          });
+
+          canvas.add(img);
+          enforceLayerOrder(canvas);
+          canvas.setActiveObject(img);
+          canvas.requestRenderAll();
+          setHasSelection(true);
+          activeObjRef.current = img;
+          emitMetricsUpdate();
+        } catch (err) {
+          console.error('Failed to add artwork to canvas:', err);
+        }
       },
 
       deleteActiveObject: () => {
@@ -845,11 +907,11 @@ const FabricCanvas = forwardRef(function FabricCanvas(
   const isVeryLowDpi = hasArtworkOnCanvas && liveDpi < 72;
 
   return (
-    <div className="relative flex flex-col items-center justify-center w-full p-2 sm:p-4 select-none">
+    <div className="relative flex flex-col items-center justify-center w-full p-1 sm:p-3 select-none">
       {/* Very Low Source DPI Warning Banner */}
       {isVeryLowDpi && (
-        <div className="mb-3 w-full max-w-[540px] flex items-center gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-200 shadow-xs">
-          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+        <div className="mb-3 w-full max-w-[540px] flex items-center gap-2 rounded-lg bg-warning-light border border-warning/40 px-3.5 py-2 text-xs text-amber-900 shadow-2xs">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-warning" />
           <span>
             Very low source resolution (<strong>{liveDpi} DPI</strong>). Auto-upscale to <strong>300 DPI</strong> will run on export, though fine details may look soft.
           </span>
@@ -859,7 +921,7 @@ const FabricCanvas = forwardRef(function FabricCanvas(
       {/* Responsive Canvas Frame Container */}
       <div
         ref={frameRef}
-        className="relative w-full max-w-[540px] bg-white rounded-3xl shadow-xl border border-neutral-200 dark:border-neutral-800 overflow-hidden"
+        className="relative w-full max-w-[540px] bg-white rounded-xl shadow-md border border-border overflow-hidden"
         style={{ aspectRatio: `${logicalW} / ${logicalH}` }}
       >
         {/* Interactive Fabric.js Canvas (contains 3-layer stack + clipped artwork) */}
@@ -867,20 +929,20 @@ const FabricCanvas = forwardRef(function FabricCanvas(
 
         {/* Loading indicator */}
         {isLayersLoading && (
-          <div className="absolute inset-0 bg-white/60 flex items-center justify-center pointer-events-none z-20">
-            <div className="text-xs font-semibold text-neutral-500 animate-pulse">
-              Loading garment layers...
+          <div className="absolute inset-0 bg-background/70 flex items-center justify-center pointer-events-none z-20">
+            <div className="text-xs font-medium uppercase tracking-widest text-text-secondary animate-pulse">
+              Loading garment...
             </div>
           </div>
         )}
 
-        {/* Clean Dashed Red Print Area Boundary (no internal text overlay) */}
+        {/* Clean Dashed Print Area Boundary (no internal text overlay) */}
         <div
           className={cn(
             'absolute border-2 border-dashed pointer-events-none transition-colors duration-150 z-10',
             isOutsidePrintArea
-              ? 'border-red-600 bg-red-500/10 ring-2 ring-red-500/30'
-              : 'border-red-500/75'
+              ? 'border-error bg-error/10 ring-2 ring-error/25'
+              : 'border-accent/80'
           )}
           style={{
             left: `${printArea.x * 100}%`,
@@ -890,7 +952,7 @@ const FabricCanvas = forwardRef(function FabricCanvas(
           }}
         >
           {isOutsidePrintArea && (
-            <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-red-600 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 shadow-md whitespace-nowrap">
+            <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-error text-white text-[10px] font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1 shadow-md whitespace-nowrap">
               <AlertCircle className="w-3 h-3" /> Clipped to Print Area
             </div>
           )}
@@ -899,13 +961,13 @@ const FabricCanvas = forwardRef(function FabricCanvas(
 
       {/* Floating Canvas Quick Controls Bar when Artwork is Selected */}
       {hasSelection && (
-        <div className="mt-3 flex items-center gap-2 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl px-3 py-1.5 shadow-lg z-20">
-          <span className="text-[11px] font-semibold text-neutral-500 mr-1">Controls:</span>
+        <div className="mt-3 flex items-center gap-1.5 bg-background border border-border rounded-lg px-3 py-1.5 shadow-sm z-20">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mr-1">Adjust:</span>
           <button
             type="button"
             onClick={() => ref.current?.centerActiveObject()}
             title="Center Artwork"
-            className="p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300 transition-colors cursor-pointer"
+            className="p-1.5 rounded hover:bg-surface text-text-primary transition-colors cursor-pointer"
           >
             <AlignCenter className="w-4 h-4" />
           </button>
@@ -913,16 +975,16 @@ const FabricCanvas = forwardRef(function FabricCanvas(
             type="button"
             onClick={() => ref.current?.rotateActiveObject(45)}
             title="Rotate 45°"
-            className="p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300 transition-colors cursor-pointer"
+            className="p-1.5 rounded hover:bg-surface text-text-primary transition-colors cursor-pointer"
           >
             <RotateCw className="w-4 h-4" />
           </button>
-          <div className="w-px h-4 bg-neutral-200 dark:bg-neutral-800 mx-1" />
+          <div className="w-px h-4 bg-border mx-1" />
           <button
             type="button"
             onClick={() => ref.current?.deleteActiveObject()}
             title="Delete Artwork"
-            className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 text-red-600 dark:text-red-400 transition-colors cursor-pointer"
+            className="p-1.5 rounded hover:bg-error-light text-error transition-colors cursor-pointer"
           >
             <Trash2 className="w-4 h-4" />
           </button>

@@ -2,9 +2,13 @@
 Views and API endpoints for AI Design Workspace.
 """
 
+import json
 import logging
 import time
 from django.conf import settings
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.serializers.json import DjangoJSONEncoder
+from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import permissions, status
@@ -26,7 +30,11 @@ from .serializers import (
     TokenPackageSerializer,
     UserTokenAccountSerializer,
 )
-from .services import get_or_create_token_account, process_user_generation_request
+from .services import (
+    get_or_create_token_account,
+    iter_user_generation_events,
+    process_user_generation_request,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +124,16 @@ class SendMessageView(APIView):
         serializer.is_valid(raise_exception=True)
 
         prompt = serializer.validated_data["prompt"]
-        ref_file = request.FILES.get("reference_file") or request.FILES.get("file")
+        raw_ref_file = request.FILES.get("reference_file") or request.FILES.get("file")
+        ref_file = (
+            SimpleUploadedFile(
+                raw_ref_file.name,
+                raw_ref_file.read(),
+                content_type=getattr(raw_ref_file, "content_type", "image/png"),
+            )
+            if raw_ref_file
+            else None
+        )
         ref_url = serializer.validated_data.get("reference_url", "")
 
         try:
@@ -163,6 +180,104 @@ class SendMessageView(APIView):
                 },
                 status=status.HTTP_200_OK,
             )
+
+
+class SendMessageStreamView(APIView):
+    """
+    NDJSON streaming version of SendMessageView so the frontend can show a subtle
+    'thinking' loader for LLM planning and switch to 'generating_image' only when
+    the text-to-image diffusion model is invoked.
+    """
+
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request, id):
+        user, session_key = _get_user_or_session(request)
+
+        try:
+            conversation = AIConversation.objects.get(id=id)
+            if conversation.user and request.user.is_authenticated and conversation.user != request.user:
+                return Response(
+                    {"error": "Unauthorized access to design conversation."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        except AIConversation.DoesNotExist:
+            return Response(
+                {"error": "Design conversation not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        serializer = SendMessageSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        prompt = serializer.validated_data["prompt"]
+        raw_ref_file = request.FILES.get("reference_file") or request.FILES.get("file")
+        ref_file = (
+            SimpleUploadedFile(
+                raw_ref_file.name,
+                raw_ref_file.read(),
+                content_type=getattr(raw_ref_file, "content_type", "image/png"),
+            )
+            if raw_ref_file
+            else None
+        )
+        ref_url = serializer.validated_data.get("reference_url", "")
+
+        def event_stream():
+            try:
+                for ev in iter_user_generation_events(
+                    conversation=conversation,
+                    user_prompt=prompt,
+                    reference_file=ref_file,
+                    reference_url=ref_url,
+                    user=user,
+                    session_key=session_key,
+                ):
+                    if ev["type"] == "stage":
+                        out = {"type": "stage", "stage": ev["stage"]}
+                        if ev.get("user_message"):
+                            out["user_message"] = AIMessageSerializer(ev["user_message"]).data
+                        yield json.dumps(out, cls=DjangoJSONEncoder) + "\n"
+                    elif ev["type"] == "complete":
+                        out = {
+                            "type": "complete",
+                            "user_message": AIMessageSerializer(ev["user_message"]).data,
+                            "assistant_message": AIMessageSerializer(ev["assistant_message"]).data,
+                            "artwork": (
+                                GeneratedArtworkSerializer(ev["artwork"]).data if ev.get("artwork") else None
+                            ),
+                            "tokens_remaining": ev["tokens_remaining"],
+                        }
+                        yield json.dumps(out, cls=DjangoJSONEncoder) + "\n"
+            except Exception as e:
+                logger.error(f"SendMessageStreamView error: {e}", exc_info=True)
+                assistant_msg = AIMessage.objects.create(
+                    conversation=conversation,
+                    role=AIMessage.Role.ASSISTANT,
+                    content="We encountered a temporary connection issue processing your design request. Please try again!",
+                    generated_image_url="",
+                    generation_metadata={"error": str(e), "tokens_deducted": 0},
+                )
+                account = get_or_create_token_account(user=user, session_key=session_key)
+                yield json.dumps({
+                    "type": "complete",
+                    "user_message": {
+                        "id": f"err-{int(time.time())}",
+                        "role": "user",
+                        "content": prompt,
+                        "reference_image_url": ref_url,
+                        "created_at": timezone.now().isoformat(),
+                    },
+                    "assistant_message": AIMessageSerializer(assistant_msg).data,
+                    "artwork": None,
+                    "tokens_remaining": account.available_tokens,
+                }, cls=DjangoJSONEncoder) + "\n"
+
+        response = StreamingHttpResponse(event_stream(), content_type="application/x-ndjson")
+        response["Cache-Control"] = "no-cache"
+        response["X-Accel-Buffering"] = "no"
+        return response
 
 
 class ArtworkDeleteView(APIView):

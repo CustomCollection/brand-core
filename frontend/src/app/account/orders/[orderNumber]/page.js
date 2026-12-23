@@ -7,6 +7,7 @@ import {
   Package,
   Truck,
   CheckCircle,
+  Check,
   Clock,
   MapPin,
   Lock,
@@ -234,37 +235,55 @@ export default function OrderDetailPage({ params }) {
               </span>
             )}
           </div>
-          <div className='overflow-x-auto pb-3 sm:pb-0'>
-            <div className='min-w-[600px] sm:min-w-0 relative flex justify-between'>
-              {/* Progress line */}
-              <div className='absolute top-4 left-0 right-0 h-px bg-border' />
-              <div
-                className='absolute top-4 left-0 h-px bg-accent transition-all duration-500'
-                style={{
-                  width: currentStepIndex >= 0
-                    ? `${(currentStepIndex / (ORDER_STATUS_STEPS.length - 1)) * 100}%`
-                    : '0%',
-                }}
-              />
+          <div className='overflow-x-auto pb-2 sm:pb-0 -mx-1 px-1'>
+            <div className='min-w-[580px] sm:min-w-0 relative grid grid-cols-7'>
+              {/* Center-to-center progress track */}
+              <div className='absolute top-4 left-[7.14%] right-[7.14%] h-0.5 bg-border rounded-full overflow-hidden'>
+                <div
+                  className='h-full bg-accent transition-all duration-500 rounded-full'
+                  style={{
+                    width:
+                      currentStepIndex >= 0
+                        ? `${(currentStepIndex / Math.max(1, ORDER_STATUS_STEPS.length - 1)) * 100}%`
+                        : '0%',
+                  }}
+                />
+              </div>
 
               {ORDER_STATUS_STEPS.map((step, idx) => {
                 const Icon = STEP_ICONS[step] || Clock;
+                const isCompleted = idx < currentStepIndex;
+                const isActive = idx === currentStepIndex;
                 const done = idx <= currentStepIndex;
-                const active = idx === currentStepIndex;
                 return (
-                  <div key={step} className='relative flex flex-col items-center gap-2 z-10 px-1'>
+                  <div key={step} className='relative flex flex-col items-center gap-2.5 z-10 px-1'>
                     <div
                       className={cn(
-                        'h-8 w-8 rounded-full border-2 flex items-center justify-center bg-background',
-                        done ? 'border-accent bg-accent' : 'border-border',
+                        'h-8 w-8 rounded-full border-2 flex items-center justify-center transition-all duration-300',
+                        done
+                          ? 'border-accent bg-accent text-white shadow-sm'
+                          : 'border-border bg-surface text-text-muted',
+                        isActive && 'ring-4 ring-accent/25 scale-105'
                       )}
                     >
-                      <Icon size={14} className={done ? 'text-background' : 'text-text-muted'} />
+                      {isCompleted ? (
+                        <Check size={14} strokeWidth={2.75} className='text-white' />
+                      ) : (
+                        <Icon
+                          size={14}
+                          strokeWidth={done ? 2.25 : 1.75}
+                          className={done ? 'text-white' : 'text-text-muted'}
+                        />
+                      )}
                     </div>
                     <span
                       className={cn(
-                        'text-[10px] font-medium uppercase tracking-wider text-center max-w-[84px]',
-                        active ? 'text-accent' : done ? 'text-text-primary' : 'text-text-muted'
+                        'text-[10px] uppercase tracking-wider text-center leading-tight max-w-[84px]',
+                        isActive
+                          ? 'font-bold text-accent-dark'
+                          : done
+                            ? 'font-semibold text-text-primary'
+                            : 'font-medium text-text-muted'
                       )}
                     >
                       {ORDER_STATUSES[step]?.label || step}

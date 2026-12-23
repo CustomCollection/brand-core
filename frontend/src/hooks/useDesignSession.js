@@ -274,6 +274,28 @@ export default function useDesignSession(sessionId, enabled = true) {
     [sessionId]
   );
 
+  const createPrepaidPayment = useCallback(
+    async (orderDetails) => {
+      if (!sessionId) throw new Error('No active design session.');
+      return await apiPost(DESIGN_ENDPOINTS.FULFILLMENT.CREATE_PREPAID_PAYMENT, {
+        session_id: sessionId,
+        ...orderDetails,
+      });
+    },
+    [sessionId]
+  );
+
+  const verifyPrepaidPayment = useCallback(
+    async (paymentDetails) => {
+      if (!sessionId) throw new Error('No active design session.');
+      return await apiPost(DESIGN_ENDPOINTS.FULFILLMENT.VERIFY_PREPAID_PAYMENT, {
+        session_id: sessionId,
+        ...paymentDetails,
+      });
+    },
+    [sessionId]
+  );
+
   return {
     session,
     title,
@@ -299,6 +321,8 @@ export default function useDesignSession(sessionId, enabled = true) {
     uploadArtworkFile,
     exportPlacementFiles,
     submitUnifiedOrder,
+    createPrepaidPayment,
+    verifyPrepaidPayment,
     reloadSession: loadSession,
   };
 }

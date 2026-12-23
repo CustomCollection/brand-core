@@ -19,6 +19,7 @@ import {
   CreditCard,
   ShieldCheck,
   Zap,
+  PanelLeft,
 } from 'lucide-react';
 import useAIChat from '@/hooks/useAIChat';
 import { useToast } from '@/components/ui/Toast';
@@ -43,6 +44,7 @@ export default function AIDesignDrawer({
     isLoadingChats,
     isLoadingConversation,
     isGenerating,
+    loadingStage,
     error,
     createNewChat,
     deleteChat,
@@ -56,6 +58,7 @@ export default function AIDesignDrawer({
   const [referencePreviewUrl, setReferencePreviewUrl] = useState('');
   const [selectedImagePreview, setSelectedImagePreview] = useState(null);
   const [usedArtworkId, setUsedArtworkId] = useState(null);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   // Buy Tokens Modal State
   const [isBuyTokensModalOpen, setIsBuyTokensModalOpen] = useState(false);
@@ -150,7 +153,7 @@ export default function AIDesignDrawer({
             setPurchasingPackageId(null);
           },
         },
-        theme: { color: '#f97316' },
+        theme: { color: '#C9A96E' },
       });
 
       rzp.open();
@@ -222,90 +225,120 @@ export default function AIDesignDrawer({
       {/* Background dismissal backdrop */}
       <div className="absolute inset-0" onClick={onClose} />
 
-      {/* Main Drawer Panel */}
-      <div className="relative w-full max-w-4xl bg-white dark:bg-neutral-900 shadow-2xl flex flex-col h-full border-l border-neutral-200 dark:border-neutral-800 animate-in slide-in-from-right duration-300 z-10">
+      {/* Main Drawer Panel (full-width on mobile, max-w-4xl on desktop) */}
+      <div className="relative w-full md:max-w-4xl bg-background shadow-2xl flex flex-col h-full md:border-l border-border animate-in slide-in-from-right duration-300 z-10 overflow-hidden">
         {/* Top Header */}
-        <div className="px-6 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between bg-neutral-50/80 dark:bg-neutral-950/50">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-gradient-to-tr from-orange-500 to-amber-400 text-white shadow-sm">
-              <Sparkles className="w-5 h-5" />
+        <div className="px-3 sm:px-6 py-3 sm:py-4 border-b border-border flex items-center justify-between gap-2 bg-surface">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            {/* Mobile ChatGPT-style History Sidebar Toggle */}
+            <button
+              type="button"
+              onClick={() => setIsHistoryOpen(true)}
+              className="md:hidden p-2 rounded-lg border border-border bg-background text-text-primary hover:border-accent transition-colors cursor-pointer shrink-0"
+              aria-label="Open chat history"
+              title="Chat History"
+            >
+              <PanelLeft className="w-4 h-4" />
+            </button>
+
+            <div className="hidden sm:flex p-2 rounded-lg bg-primary text-accent border border-accent/30 shrink-0">
+              <Sparkles className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-base font-extrabold tracking-tight text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
-                <span>AI Design Studio</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 uppercase">
-                  Multi-Turn
-                </span>
+
+            <div className="min-w-0">
+              <h2 className="text-xs sm:text-sm font-semibold uppercase tracking-widest text-text-primary flex items-center gap-2 truncate">
+                <span className="truncate">AI Design Studio</span>
               </h2>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Active Placement: <span className="font-bold text-orange-600 dark:text-orange-400">{placementLabel}</span>
+              <p className="text-[11px] text-text-secondary truncate">
+                Target: <span className="font-semibold text-accent-dark">{placementLabel}</span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {/* Daily Free Tokens Counter */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Combined compact balance pill on mobile, split on sm+ */}
             <div
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200 text-xs font-bold"
-              title="Daily free tokens replenish to 5 daily at midnight IST"
+              className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg bg-background border border-border text-[11px] font-medium text-text-primary"
+              title="Daily free tokens replenish to 5 daily at midnight IST; Paid tokens never expire"
             >
-              <Coins className="w-3.5 h-3.5 text-amber-500" />
-              <span>{tokenBalance?.daily_free_tokens ?? 5} / 5 Free</span>
-            </div>
-
-            {/* Purchased Tokens Counter */}
-            <div
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 text-xs font-bold"
-              title="Purchased tokens never expire and are consumed after daily free tokens reach zero"
-            >
-              <Zap className="w-3.5 h-3.5 text-emerald-500" />
-              <span>{tokenBalance?.purchased_tokens ?? 0} Paid</span>
+              <Coins className="w-3.5 h-3.5 text-accent shrink-0" />
+              <span className="whitespace-nowrap">{tokenBalance?.daily_free_tokens ?? 5}/5 Free</span>
+              <span className="hidden sm:inline text-border">•</span>
+              <span className="hidden sm:inline whitespace-nowrap text-success font-semibold">
+                {tokenBalance?.purchased_tokens ?? 0} Paid
+              </span>
             </div>
 
             {/* Buy Tokens Button */}
             <button
               type="button"
               onClick={handleOpenBuyTokens}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white text-xs font-bold shadow-xs hover:shadow transition-all cursor-pointer"
+              className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-dark text-primary text-[11px] font-semibold uppercase tracking-wider transition-all cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Buy Tokens</span>
+              <span className="hidden sm:inline">Buy Tokens</span>
+              <span className="sm:hidden">Buy</span>
             </button>
 
             {/* Close Drawer Button */}
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer ml-1"
+              className="p-1.5 sm:p-2 rounded-lg text-text-muted hover:text-text-primary hover:bg-secondary transition-colors cursor-pointer shrink-0"
+              aria-label="Close AI Studio"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* 2-Column Body Layout: Chat Threads History (Left) + Active Workspace (Right) */}
-        <div className="flex-1 flex overflow-hidden">
-          {/* Column 1: Conversations History Sidebar */}
-          <div className="w-64 border-r border-neutral-200 dark:border-neutral-800 flex flex-col bg-neutral-50/50 dark:bg-neutral-950/20">
-            <div className="p-3 border-b border-neutral-200 dark:border-neutral-800">
+        {/* 2-Column Body Layout: ChatGPT-Style Slide-Over History (< md) + Docked Sidebar (>= md) */}
+        <div className="relative flex-1 flex overflow-hidden">
+          {/* Mobile Slide-Over Backdrop */}
+          {isHistoryOpen && (
+            <div
+              className="md:hidden absolute inset-0 z-20 bg-black/45 backdrop-blur-[1px] animate-in fade-in duration-150"
+              onClick={() => setIsHistoryOpen(false)}
+            />
+          )}
+
+          {/* Conversations History Drawer (Slide-over on mobile, docked on md+) */}
+          <aside
+            className={cn(
+              'absolute md:static inset-y-0 left-0 z-30 w-72 md:w-64 border-r border-border flex flex-col bg-surface transition-transform duration-300 ease-out shadow-2xl md:shadow-none',
+              isHistoryOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+            )}
+          >
+            <div className="p-3 border-b border-border flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => createNewChat('New Design Chat')}
-                className="w-full py-2.5 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+                onClick={() => {
+                  createNewChat('New Design Chat');
+                  setIsHistoryOpen(false);
+                }}
+                className="flex-1 py-2.5 px-3 rounded-lg bg-primary hover:bg-accent text-background hover:text-primary text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>New Design Chat</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsHistoryOpen(false)}
+                className="md:hidden p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-secondary cursor-pointer"
+                aria-label="Close chat history"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Conversation Threads List */}
             <div className="flex-1 overflow-y-auto p-2 space-y-1">
               {isLoadingChats ? (
-                <div className="flex items-center justify-center py-8 text-neutral-400">
-                  <Loader2 className="w-5 h-5 animate-spin" />
+                <div className="flex items-center justify-center py-8 text-text-muted">
+                  <Loader2 className="w-5 h-5 animate-spin text-accent" />
                 </div>
               ) : conversations.length === 0 ? (
-                <div className="text-center py-8 px-4 text-xs text-neutral-400">
+                <div className="text-center py-8 px-4 text-xs text-text-muted">
                   No design chats yet. Start a new one!
                 </div>
               ) : (
@@ -314,16 +347,19 @@ export default function AIDesignDrawer({
                   return (
                     <div
                       key={chat.id}
-                      onClick={() => setActiveChatId(chat.id)}
+                      onClick={() => {
+                        setActiveChatId(chat.id);
+                        setIsHistoryOpen(false);
+                      }}
                       className={cn(
-                        'group flex items-center justify-between p-2.5 rounded-xl text-xs cursor-pointer transition-all',
+                        'group flex items-center justify-between p-2.5 rounded-lg text-xs cursor-pointer transition-all',
                         isActive
-                          ? 'bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-800/50 font-bold text-orange-900 dark:text-orange-200 shadow-2xs'
-                          : 'hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
+                          ? 'bg-secondary border border-accent/50 font-semibold text-text-primary'
+                          : 'hover:bg-background text-text-secondary hover:text-text-primary'
                       )}
                     >
                       <div className="flex items-center gap-2 truncate mr-1">
-                        <MessageSquare className="w-3.5 h-3.5 flex-shrink-0 text-neutral-400 group-hover:text-orange-500" />
+                        <MessageSquare className={cn('w-3.5 h-3.5 flex-shrink-0', isActive ? 'text-accent-dark' : 'text-text-muted group-hover:text-accent')} />
                         <span className="truncate">{chat.title || 'Untitled Chat'}</span>
                       </div>
                       <button
@@ -334,7 +370,7 @@ export default function AIDesignDrawer({
                             deleteChat(chat.id);
                           }
                         }}
-                        className="opacity-0 group-hover:opacity-100 p-1 hover:text-red-500 transition-opacity"
+                        className="opacity-70 md:opacity-0 md:group-hover:opacity-100 p-1 text-text-muted hover:text-error transition-opacity cursor-pointer"
                         title="Delete Chat"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -344,15 +380,15 @@ export default function AIDesignDrawer({
                 })
               )}
             </div>
-          </div>
+          </aside>
 
           {/* Column 2: Active Chat Stream & Generation Results */}
-          <div className="flex-1 flex flex-col bg-white dark:bg-neutral-900">
+          <div className="flex-1 min-w-0 flex flex-col bg-background">
             {/* Scrollable Messages Stream */}
-            <div ref={chatScrollRef} className="flex-1 overflow-y-auto p-6 space-y-6">
+            <div ref={chatScrollRef} className="flex-1 overflow-y-auto px-3 py-4 sm:p-6 space-y-5">
               {/* Error Alert */}
               {error && (
-                <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs flex items-center gap-2">
+                <div className="p-3.5 rounded-lg bg-error-light border border-error/30 text-error text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 flex-shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -360,34 +396,34 @@ export default function AIDesignDrawer({
 
               {/* Empty Starter State */}
               {(!activeConversation?.messages || activeConversation.messages.length === 0) && (
-                <div className="text-center py-12 max-w-md mx-auto">
-                  <div className="w-12 h-12 rounded-2xl bg-orange-100 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 flex items-center justify-center mx-auto mb-4">
-                    <Sparkles className="w-6 h-6" />
+                <div className="text-center py-6 sm:py-10 max-w-md mx-auto px-2">
+                  <div className="w-11 h-11 rounded-xl bg-secondary border border-accent/30 text-accent-dark flex items-center justify-center mx-auto mb-3.5">
+                    <Sparkles className="w-5 h-5" />
                   </div>
-                  <h3 className="text-base font-bold text-neutral-900 dark:text-neutral-100 mb-1">
-                    Describe Your Apparel Artwork
+                  <h3 className="text-sm font-semibold uppercase tracking-widest text-text-primary mb-1.5">
+                    Describe Your Artwork
                   </h3>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-6 leading-relaxed">
-                    Our AI models will refine your prompt, generate transparent 300 DPI graphics, and let you apply them instantly to your garment.
+                  <p className="text-xs text-text-secondary mb-5 leading-relaxed font-light">
+                    Describe what you envision, refine across turns, and apply print-ready graphics straight onto your garment.
                   </p>
 
                   {/* Suggestion Chips */}
-                  <div className="space-y-2">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-neutral-400 block mb-1">
-                      Try prompt suggestions:
+                  <div className="space-y-2 text-left">
+                    <span className="text-[10px] uppercase font-semibold tracking-widest text-text-muted block mb-1 text-center">
+                      Try prompt suggestions
                     </span>
                     {[
-                      'Cyberpunk wolf howling at neon moon with glowing geometric lines',
+                      'Cyberpunk wolf howling at neon moon with clean geometric lines',
                       'Minimalist line art mountain sunset badge with clean borders',
-                      '90s vintage anime hero typography graphic for streetwear',
+                      '90s vintage anime hero illustration with bold contour outlines',
                     ].map((suggestion, idx) => (
                       <button
                         key={idx}
                         type="button"
                         onClick={() => setPromptInput(suggestion)}
-                        className="w-full text-left p-2.5 rounded-xl border border-neutral-200 dark:border-neutral-800 hover:border-orange-500/50 hover:bg-orange-50/30 dark:hover:bg-orange-950/20 text-xs text-neutral-700 dark:text-neutral-300 transition-colors"
+                        className="w-full text-left p-2.5 sm:p-3 rounded-lg border border-border bg-surface hover:border-accent text-xs text-text-primary transition-colors cursor-pointer"
                       >
-                        "{suggestion}"
+                        &ldquo;{suggestion}&rdquo;
                       </button>
                     ))}
                   </div>
@@ -405,43 +441,44 @@ export default function AIDesignDrawer({
                 >
                   <div
                     className={cn(
-                      'max-w-[85%] rounded-2xl p-4 text-xs leading-relaxed shadow-2xs',
+                      'max-w-[92%] sm:max-w-[82%] rounded-xl p-3.5 sm:p-4 text-xs sm:text-[13px] leading-relaxed',
                       msg.role === 'user'
-                        ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 rounded-tr-xs'
-                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-tl-xs'
+                        ? 'bg-primary text-background rounded-tr-xs'
+                        : 'bg-surface border border-border text-text-primary rounded-tl-xs'
                     )}
                   >
-                    {/* User Reference Image (if attached) */}
+                    {/* User Reference Image */}
                     {msg.reference_image_url && (
-                      <div className="mb-3 rounded-xl overflow-hidden border border-white/20 bg-black/10 p-1">
-                        <span className="text-[10px] font-semibold text-neutral-300 dark:text-neutral-600 block px-1 mb-1">
+                      <div className="mb-3 rounded-lg overflow-hidden border border-white/20 bg-black/15 p-1">
+                        <span className="text-[10px] font-medium text-neutral-300 block px-1 mb-1">
                           Attached Reference:
                         </span>
                         <img
                           src={msg.reference_image_url}
                           alt="Reference preview"
-                          className="w-32 h-32 object-cover rounded-lg"
+                          className="w-28 h-28 sm:w-32 sm:h-32 object-cover rounded"
                         />
                       </div>
                     )}
 
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                    <p className="whitespace-pre-wrap break-words">{msg.content}</p>
 
                     {/* Assistant Generated Image & 'Use It' Action Card */}
                     {msg.generated_image_url && (
-                      <div className="mt-4 pt-3 border-t border-neutral-200 dark:border-neutral-700/80">
-                        <div className="relative group rounded-xl overflow-hidden bg-neutral-950 border border-neutral-700 shadow-md">
+                      <div className="mt-3.5 pt-3 border-t border-border">
+                        <div className="relative group rounded-lg overflow-hidden bg-neutral-950 border border-border shadow-xs">
                           <img
                             src={msg.generated_image_url}
                             alt="Generated Design"
-                            className="w-full max-h-72 object-contain bg-[radial-gradient(#333_1px,transparent_1px)] [background-size:16px_16px]"
+                            crossOrigin="anonymous"
+                            className="w-full max-h-64 sm:max-h-72 object-contain bg-[radial-gradient(#333_1px,transparent_1px)] [background-size:16px_16px]"
                           />
 
                           {/* Quick Lightbox Zoom */}
                           <button
                             type="button"
                             onClick={() => setSelectedImagePreview(msg.generated_image_url)}
-                            className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/60 text-white opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/80"
+                            className="absolute top-2 right-2 p-1.5 rounded bg-black/65 text-white opacity-90 md:opacity-0 md:group-hover:opacity-100 transition-opacity hover:bg-black/85 cursor-pointer"
                             title="Expand view"
                           >
                             <Maximize2 className="w-3.5 h-3.5" />
@@ -449,12 +486,11 @@ export default function AIDesignDrawer({
                         </div>
 
                         {/* Action Bar with 'Use It' Button */}
-                        <div className="mt-3 flex items-center justify-between gap-3">
-                          <div className="text-[11px] text-neutral-400">
-                            Print-Ready Graphic (300 DPI)
-                          </div>
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-text-secondary">
+                            Print-Ready • Upscaled to 300 DPI on export
+                          </span>
 
-                          {/* "USE IT" BUTTON */}
                           <button
                             type="button"
                             onClick={() =>
@@ -466,10 +502,10 @@ export default function AIDesignDrawer({
                               })
                             }
                             className={cn(
-                              'py-2 px-4 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer',
+                              'py-2 px-3.5 rounded-lg font-semibold text-xs uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ml-auto',
                               usedArtworkId === msg.id
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-orange-500 hover:bg-orange-600 text-white hover:shadow-md'
+                                ? 'bg-success text-white'
+                                : 'bg-primary hover:bg-accent text-background hover:text-primary'
                             )}
                           >
                             {usedArtworkId === msg.id ? (
@@ -491,49 +527,61 @@ export default function AIDesignDrawer({
                 </div>
               ))}
 
-              {/* Generating Animation Loader */}
+              {/* Two-stage AI Loader */}
               {isGenerating && (
-                <div className="flex items-start gap-3">
-                  <div className="p-2 rounded-xl bg-orange-100 dark:bg-orange-950/50 text-orange-600">
-                    <Sparkles className="w-4 h-4 animate-spin" />
-                  </div>
-                  <div className="bg-neutral-100 dark:bg-neutral-800 rounded-2xl rounded-tl-xs p-4 text-xs text-neutral-600 dark:text-neutral-300 space-y-2">
-                    <div className="flex items-center gap-2 font-semibold">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-500" />
-                      <span>Creating print-ready artwork...</span>
+                loadingStage === 'generating_image' ? (
+                  <div className="flex items-start gap-2.5">
+                    <div className="p-2 rounded-lg bg-secondary border border-accent/40 text-accent-dark shrink-0">
+                      <Sparkles className="w-4 h-4 animate-spin" />
                     </div>
-                    <p className="text-[11px] text-neutral-400">
-                      Preparing prompt with LLM and synthesizing 300 DPI graphic via diffusion pipeline.
-                    </p>
+                    <div className="bg-secondary/70 border border-accent/40 rounded-xl rounded-tl-xs p-3.5 text-xs text-text-primary space-y-1">
+                      <div className="flex items-center gap-2 font-semibold text-text-primary">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-accent-dark" />
+                        <span>Generating your design...</span>
+                      </div>
+                      <p className="text-[11px] text-text-secondary">
+                        Synthesizing print-ready artwork with our image model.
+                      </p>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="flex items-start">
+                    <div className="inline-flex items-center gap-2 bg-surface border border-border rounded-xl rounded-tl-xs px-3.5 py-2.5 text-xs text-text-secondary">
+                      <span className="flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-accent animate-bounce [animation-delay:-0.3s]" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-accent animate-bounce [animation-delay:-0.15s]" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-accent animate-bounce" />
+                      </span>
+                      <span className="font-medium">Thinking...</span>
+                    </div>
+                  </div>
+                )
               )}
             </div>
 
             {/* Bottom Generation Input Area */}
-            <div className="p-4 border-t border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-950/30">
-              {/* Single Reference Image Chip (if attached) */}
+            <div className="px-3 py-3 sm:p-4 border-t border-border bg-surface">
+              {/* Single Reference Image Chip */}
               {referencePreviewUrl && (
-                <div className="mb-2 flex items-center gap-2 p-1.5 pr-3 rounded-xl bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 w-fit">
+                <div className="mb-2 flex items-center gap-2 p-1.5 pr-2.5 rounded-lg bg-background border border-border w-fit">
                   <img
                     src={referencePreviewUrl}
                     alt="Ref preview"
-                    className="w-7 h-7 rounded-lg object-cover"
+                    className="w-7 h-7 rounded object-cover"
                   />
-                  <span className="text-[11px] font-medium text-neutral-700 dark:text-neutral-300">
-                    Reference Image Attached
+                  <span className="text-[11px] font-medium text-text-primary">
+                    Reference Attached
                   </span>
                   <button
                     type="button"
                     onClick={removeReferenceImage}
-                    className="p-1 text-neutral-400 hover:text-red-500 transition-colors"
+                    className="p-1 text-text-muted hover:text-error transition-colors cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
 
-              {/* Hidden Reference Image File Picker */}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -543,50 +591,46 @@ export default function AIDesignDrawer({
               />
 
               <form onSubmit={handleGenerate} className="flex items-center gap-2">
-                {/* Reference Image Trigger Button */}
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   title="Attach 1 Reference Image"
                   className={cn(
-                    'p-3 rounded-xl border transition-colors cursor-pointer flex-shrink-0',
+                    'p-2.5 sm:p-3 rounded-lg border transition-colors cursor-pointer flex-shrink-0',
                     referenceFile
-                      ? 'border-orange-500 bg-orange-50 text-orange-600 dark:bg-orange-950/40'
-                      : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-800 text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'
+                      ? 'border-accent bg-secondary text-accent-dark'
+                      : 'border-border bg-background text-text-secondary hover:text-text-primary hover:border-accent/50'
                   )}
                 >
                   <ImageIcon className="w-4 h-4" />
                 </button>
 
-                {/* Main Prompt Text Input */}
                 <input
                   type="text"
                   value={promptInput}
                   onChange={(e) => setPromptInput(e.target.value)}
-                  placeholder="Describe your design (e.g. Vintage synthwave astronaut on transparent background)..."
-                  className="flex-1 py-3 px-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-800 text-xs text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-500 transition-all"
+                  placeholder="Describe your design..."
+                  className="min-w-0 flex-1 py-2.5 sm:py-3 px-3 sm:px-4 rounded-lg border border-border bg-background text-sm sm:text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent transition-all"
                   disabled={isGenerating}
                 />
 
-                {/* Submit Generate Button */}
                 <button
                   type="submit"
                   disabled={!promptInput.trim() || isGenerating}
-                  className="py-3 px-5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-sm transition-all cursor-pointer flex-shrink-0"
+                  className="py-2.5 sm:py-3 px-3.5 sm:px-5 rounded-lg bg-primary hover:bg-accent text-background hover:text-primary disabled:opacity-50 font-semibold text-xs uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer flex-shrink-0"
                 >
                   {isGenerating ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <Sparkles className="w-4 h-4" />
+                    <Send className="w-3.5 h-3.5" />
                   )}
-                  <span>Generate</span>
+                  <span className="hidden sm:inline">Send</span>
                 </button>
               </form>
 
-              {/* Footer Guidance Note */}
-              <div className="mt-2 flex items-center justify-between text-[10px] text-neutral-400 px-1">
-                <span>1 Generation = 1 Token • Max 1 reference image</span>
-                <span>Replenishes to 5 free tokens daily at 00:00 IST</span>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[10px] text-text-muted px-0.5">
+                <span>1 Image Gen = 1 Token • Chat questions are free</span>
+                <span className="hidden sm:inline">5 free daily tokens reset at 00:00 IST</span>
               </div>
             </div>
           </div>
@@ -603,12 +647,13 @@ export default function AIDesignDrawer({
             <img
               src={selectedImagePreview}
               alt="Zoomed Design"
-              className="w-full h-full object-contain rounded-2xl shadow-2xl"
+              crossOrigin="anonymous"
+              className="w-full h-full object-contain rounded-lg shadow-2xl"
             />
             <button
               type="button"
               onClick={() => setSelectedImagePreview(null)}
-              className="absolute -top-3 -right-3 p-2 rounded-full bg-white text-black shadow-lg"
+              className="absolute -top-3 -right-3 p-2 rounded-full bg-background text-primary shadow-lg cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -618,19 +663,18 @@ export default function AIDesignDrawer({
 
       {/* Buy Tokens Modal */}
       {isBuyTokensModalOpen && (
-        <div className="fixed inset-0 z-60 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative animate-in zoom-in-95 duration-200">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-4 border-b border-neutral-100 dark:border-neutral-800">
+        <div className="fixed inset-0 z-60 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className="bg-background border border-border rounded-xl max-w-lg w-full p-5 sm:p-6 shadow-2xl relative animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between pb-4 border-b border-border">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-orange-100 dark:bg-orange-950/60 text-orange-600">
+                <div className="p-2 rounded-lg bg-secondary border border-accent/30 text-accent-dark">
                   <Coins className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-extrabold text-neutral-900 dark:text-neutral-100">
+                  <h3 className="text-sm font-semibold uppercase tracking-widest text-text-primary">
                     Buy Design Tokens
                   </h3>
-                  <p className="text-xs text-neutral-500">
+                  <p className="text-xs text-text-secondary">
                     Purchased tokens never expire &amp; roll over forever
                   </p>
                 </div>
@@ -638,30 +682,28 @@ export default function AIDesignDrawer({
               <button
                 type="button"
                 onClick={() => setIsBuyTokensModalOpen(false)}
-                className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+                className="p-1.5 rounded text-text-muted hover:text-text-primary cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Current Balance Summary */}
-            <div className="my-4 p-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 flex items-center justify-between text-xs">
-              <span className="text-neutral-600 dark:text-neutral-400">Your Current Balance:</span>
-              <div className="flex items-center gap-2 font-bold">
-                <span className="text-amber-600 dark:text-amber-400">
-                  {tokenBalance?.daily_free_tokens ?? 5} / 5 Free today
+            <div className="my-4 p-3 rounded-lg bg-surface border border-border flex items-center justify-between text-xs">
+              <span className="text-text-secondary">Your Current Balance:</span>
+              <div className="flex items-center gap-2 font-semibold">
+                <span className="text-accent-dark">
+                  {tokenBalance?.daily_free_tokens ?? 5} / 5 Free
                 </span>
-                <span className="text-neutral-300 dark:text-neutral-600">•</span>
-                <span className="text-emerald-600 dark:text-emerald-400">
-                  {tokenBalance?.purchased_tokens ?? 0} Paid tokens
+                <span className="text-border">•</span>
+                <span className="text-success">
+                  {tokenBalance?.purchased_tokens ?? 0} Paid
                 </span>
               </div>
             </div>
 
-            {/* Token Packages List */}
             {isLoadingPackages ? (
-              <div className="py-12 flex flex-col items-center justify-center gap-2 text-neutral-400">
-                <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
+              <div className="py-12 flex flex-col items-center justify-center gap-2 text-text-muted">
+                <Loader2 className="w-6 h-6 animate-spin text-accent" />
                 <span className="text-xs">Loading available packages...</span>
               </div>
             ) : (
@@ -673,40 +715,34 @@ export default function AIDesignDrawer({
                     <div
                       key={pkg.id}
                       className={cn(
-                        'relative p-4 rounded-xl border transition-all flex items-center justify-between',
+                        'relative p-4 rounded-lg border transition-all flex items-center justify-between gap-3',
                         pkg.badge_text
-                          ? 'border-orange-500/60 bg-orange-50/20 dark:bg-orange-950/20 shadow-xs'
-                          : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-850'
+                          ? 'border-accent bg-secondary/50'
+                          : 'border-border bg-background'
                       )}
                     >
                       {pkg.badge_text && (
-                        <span className="absolute -top-2.5 right-4 px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-extrabold uppercase tracking-wider shadow-xs">
+                        <span className="absolute -top-2.5 right-4 px-2 py-0.5 rounded bg-accent text-primary text-[10px] font-semibold uppercase tracking-wider">
                           {pkg.badge_text}
                         </span>
                       )}
                       <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="text-sm font-extrabold text-neutral-900 dark:text-neutral-100">
-                            {pkg.name}
-                          </h4>
-                        </div>
-                        <p className="text-xs text-neutral-500 mt-0.5">
-                          {pkg.tokens} AI Generation {pkg.tokens === 1 ? 'Token' : 'Tokens'} • ₹{perTokenPrice}/token
+                        <h4 className="text-sm font-semibold text-text-primary">{pkg.name}</h4>
+                        <p className="text-xs text-text-secondary mt-0.5">
+                          {pkg.tokens} AI {pkg.tokens === 1 ? 'Token' : 'Tokens'} • ₹{perTokenPrice}/token
                         </p>
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <div className="text-right">
-                          <div className="text-base font-black text-neutral-900 dark:text-neutral-100">
-                            ₹{Number(pkg.price).toFixed(0)}
-                          </div>
+                        <div className="text-base font-semibold text-text-primary">
+                          ₹{Number(pkg.price).toFixed(0)}
                         </div>
 
                         <button
                           type="button"
                           disabled={purchasingPackageId !== null}
                           onClick={() => handleBuyPackage(pkg)}
-                          className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                          className="px-4 py-2 rounded-lg bg-primary hover:bg-accent text-background hover:text-primary disabled:opacity-50 font-semibold text-xs uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5"
                         >
                           {isProcessing ? (
                             <>
@@ -716,7 +752,7 @@ export default function AIDesignDrawer({
                           ) : (
                             <>
                               <CreditCard className="w-3.5 h-3.5" />
-                              <span>Buy Now</span>
+                              <span>Buy</span>
                             </>
                           )}
                         </button>
@@ -727,13 +763,12 @@ export default function AIDesignDrawer({
               </div>
             )}
 
-            {/* Footer Trust & Notes */}
-            <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-between text-[11px] text-neutral-400">
+            <div className="pt-3 border-t border-border-light flex items-center justify-between text-[11px] text-text-muted">
               <div className="flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                <ShieldCheck className="w-3.5 h-3.5 text-success" />
                 <span>Secured by Razorpay • UPI, Cards &amp; NetBanking</span>
               </div>
-              <span>Instant activation</span>
+              <span>Instant</span>
             </div>
           </div>
         </div>

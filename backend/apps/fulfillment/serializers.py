@@ -31,3 +31,14 @@ class SubmitDesignOrderSerializer(serializers.Serializer):
         if not attrs.get("address_id") and not attrs.get("shipping_address"):
             raise serializers.ValidationError("Select a delivery address or provide shipping details.")
         return attrs
+
+
+class CreateDesignPrepaidPaymentSerializer(SubmitDesignOrderSerializer):
+    gateway = serializers.ChoiceField(choices=["Prepaid"], default="Prepaid")
+
+
+class VerifyDesignPrepaidPaymentSerializer(SubmitDesignOrderSerializer):
+    gateway = serializers.ChoiceField(choices=["Prepaid"], default="Prepaid")
+    razorpay_order_id = serializers.CharField(max_length=100)
+    razorpay_payment_id = serializers.CharField(max_length=100)
+    razorpay_signature = serializers.CharField(max_length=255)

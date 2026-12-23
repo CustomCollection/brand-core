@@ -36,6 +36,7 @@ export const DESIGN_ENDPOINTS = {
     CHATS: '/ai-studio/chats/',
     CHAT_DETAIL: (id) => `/ai-studio/chats/${id}/`,
     SEND_MESSAGE: (chatId) => `/ai-studio/chats/${chatId}/send/`,
+    SEND_MESSAGE_STREAM: (chatId) => `/ai-studio/chats/${chatId}/send-stream/`,
     ARTWORK_DELETE: (id) => `/ai-studio/artworks/${id}/`,
     TOKEN_BALANCE: '/ai-studio/tokens/balance/',
     TOKEN_PACKAGES: '/ai-studio/tokens/packages/',
@@ -47,6 +48,8 @@ export const DESIGN_ENDPOINTS = {
   FULFILLMENT: {
     SUBMIT_ORDER: '/fulfillment/submit/',
     SUBMIT_DESIGN_ORDER: '/fulfillment/submit-design-order/',
+    CREATE_PREPAID_PAYMENT: '/fulfillment/create-prepaid-payment/',
+    VERIFY_PREPAID_PAYMENT: '/fulfillment/verify-prepaid-payment/',
     ORDER_STATUS: (orderId) => `/fulfillment/orders/${orderId}/status/`,
   },
 };

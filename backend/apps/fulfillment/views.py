@@ -8,8 +8,34 @@ from rest_framework.views import APIView
 
 from apps.designer.models import DesignSession
 
-from .serializers import SubmitDesignOrderSerializer
-from .services import submit_design_session_to_qikink
+from .serializers import (
+    CreateDesignPrepaidPaymentSerializer,
+    SubmitDesignOrderSerializer,
+    VerifyDesignPrepaidPaymentSerializer,
+)
+from .services import (
+    create_design_prepaid_razorpay_order,
+    submit_design_session_to_qikink,
+    verify_and_submit_prepaid_design_order,
+)
+
+
+def _get_owned_design_session(session_id, user):
+    try:
+        session = (
+            DesignSession.objects.select_related("category", "selected_color", "selected_size")
+            .prefetch_related("placements")
+            .get(id=session_id)
+        )
+    except DesignSession.DoesNotExist:
+        return None, Response({"error": "Design session not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    if not session.user_id or session.user_id != user.id:
+        return None, Response(
+            {"error": "You do not have permission to order this design."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return session, None
 
 
 class SubmitDesignOrderView(APIView):
@@ -25,22 +51,9 @@ class SubmitDesignOrderView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        try:
-            session = (
-                DesignSession.objects.select_related(
-                    "category", "selected_color", "selected_size"
-                )
-                .prefetch_related("placements")
-                .get(id=data["session_id"])
-            )
-        except DesignSession.DoesNotExist:
-            return Response({"error": "Design session not found."}, status=status.HTTP_404_NOT_FOUND)
-
-        if not session.user_id or session.user_id != request.user.id:
-            return Response(
-                {"error": "You do not have permission to order this design."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        session, err_resp = _get_owned_design_session(data["session_id"], request.user)
+        if err_resp:
+            return err_resp
 
         fulfillment_order = submit_design_session_to_qikink(
             design_session=session,
@@ -57,6 +70,80 @@ class SubmitDesignOrderView(APIView):
         return Response(
             {
                 "message": "Order placed and submitted to fulfillment successfully.",
+                "order_id": order.id if order else None,
+                "order_number": order.order_number if order else fulfillment_order.qikink_order_number,
+                "qikink_order_id": fulfillment_order.qikink_order_id,
+                "qikink_order_number": fulfillment_order.qikink_order_number,
+                "sku": fulfillment_order.sku,
+                "environment": fulfillment_order.environment,
+                "status": order.status if order else "confirmed",
+                "total": str(order.total) if order else "0.00",
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class CreateDesignPrepaidPaymentView(APIView):
+    """
+    Validate custom design + address + S3 links and create a Razorpay order for Prepaid checkout.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        serializer = CreateDesignPrepaidPaymentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        session, err_resp = _get_owned_design_session(data["session_id"], request.user)
+        if err_resp:
+            return err_resp
+
+        rzp_payload = create_design_prepaid_razorpay_order(
+            design_session=session,
+            address_id=data.get("address_id"),
+            shipping_address=data.get("shipping_address"),
+            size_id=data.get("size_id"),
+            quantity=data["quantity"],
+            user=request.user,
+            idempotency_key=data.get("idempotency_key", ""),
+        )
+        return Response(rzp_payload, status=status.HTTP_200_OK)
+
+
+class VerifyDesignPrepaidPaymentView(APIView):
+    """
+    Verify Razorpay online payment signature and atomically submit paid order to Qikink.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        serializer = VerifyDesignPrepaidPaymentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        session, err_resp = _get_owned_design_session(data["session_id"], request.user)
+        if err_resp:
+            return err_resp
+
+        fulfillment_order = verify_and_submit_prepaid_design_order(
+            design_session=session,
+            razorpay_order_id=data["razorpay_order_id"],
+            razorpay_payment_id=data["razorpay_payment_id"],
+            razorpay_signature=data["razorpay_signature"],
+            address_id=data.get("address_id"),
+            shipping_address=data.get("shipping_address"),
+            size_id=data.get("size_id"),
+            quantity=data["quantity"],
+            user=request.user,
+            idempotency_key=data.get("idempotency_key", ""),
+        )
+
+        order = fulfillment_order.order
+        return Response(
+            {
+                "message": "Online payment verified and order placed successfully.",
                 "order_id": order.id if order else None,
                 "order_number": order.order_number if order else fulfillment_order.qikink_order_number,
                 "qikink_order_id": fulfillment_order.qikink_order_id,

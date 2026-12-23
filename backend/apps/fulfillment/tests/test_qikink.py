@@ -92,3 +92,18 @@ class QikinkFormattingTests(SimpleTestCase):
         payload["line_items"][0]["designs"][0]["width_inches"] = "14.00"
         payload["line_items"][0]["designs"][0]["height_inches"] = "18.00"
         validate_qikink_order_payload(payload)
+
+    def test_invalid_pincode_rejected(self):
+        from apps.common.exceptions import BadRequest
+        with self.assertRaises(BadRequest):
+            normalize_shipping_address(
+                {
+                    "first_name": "Jane",
+                    "address1": "123 MG Road",
+                    "phone": "9876543210",
+                    "email": "jane@example.com",
+                    "city": "Bengaluru",
+                    "zip": "123",
+                    "province": "Karnataka",
+                }
+            )

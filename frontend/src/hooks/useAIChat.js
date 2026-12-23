@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { apiGet, apiPost, apiDelete } from '@/lib/api';
+import { apiGet, apiPost, apiDelete, getBaseUrl } from '@/lib/api';
 import { DESIGN_ENDPOINTS } from '@/lib/designEndpoints';
 
 /**
@@ -26,6 +26,7 @@ export default function useAIChat(initialChatId = null) {
   const [isLoadingChats, setIsLoadingChats] = useState(true);
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [loadingStage, setLoadingStage] = useState(null); // null | 'thinking' | 'generating_image'
   const [error, setError] = useState(null);
 
   // Fetch token balance
@@ -158,6 +159,7 @@ export default function useAIChat(initialChatId = null) {
     }
 
     setIsGenerating(true);
+    setLoadingStage('thinking');
     setError(null);
 
     // Optimistic user message preview
@@ -187,7 +189,45 @@ export default function useAIChat(initialChatId = null) {
         formData.append('reference_url', referenceUrl);
       }
 
-      const res = await apiPost(DESIGN_ENDPOINTS.AI_STUDIO.SEND_MESSAGE(targetChatId), formData);
+      const streamUrl = `${getBaseUrl()}${DESIGN_ENDPOINTS.AI_STUDIO.SEND_MESSAGE_STREAM(targetChatId)}`;
+      const streamResp = await fetch(streamUrl, {
+        method: 'POST',
+        body: formData,
+        credentials: 'include',
+      });
+
+      let res = null;
+      if (streamResp.ok && streamResp.body) {
+        const reader = streamResp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            const ev = JSON.parse(trimmed);
+            if (ev.type === 'stage' && ev.stage) {
+              setLoadingStage(ev.stage);
+            } else if (ev.type === 'complete') {
+              res = ev;
+            }
+          }
+        }
+        if (buffer.trim()) {
+          const ev = JSON.parse(buffer.trim());
+          if (ev.type === 'complete') res = ev;
+        }
+      }
+
+      if (!res) {
+        // Fallback through apiPost (e.g. handles transparent 401 refresh)
+        res = await apiPost(DESIGN_ENDPOINTS.AI_STUDIO.SEND_MESSAGE(targetChatId), formData);
+      }
 
       // Replace optimistic message and append assistant message & artwork (if generated)
       setActiveConversation((prev) => {
@@ -216,6 +256,7 @@ export default function useAIChat(initialChatId = null) {
       throw err;
     } finally {
       setIsGenerating(false);
+      setLoadingStage(null);
     }
   };
 
@@ -228,6 +269,7 @@ export default function useAIChat(initialChatId = null) {
     isLoadingChats,
     isLoadingConversation,
     isGenerating,
+    loadingStage,
     error,
     createNewChat,
     selectChat: setActiveChatId,

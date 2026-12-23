@@ -100,6 +100,8 @@ export default function DesignEditorSessionPage({ params }) {
     uploadArtworkFile,
     exportPlacementFiles,
     submitUnifiedOrder,
+    createPrepaidPayment,
+    verifyPrepaidPayment,
   } = useDesignSession(sessionId, !authLoading && Boolean(user));
 
   // Ensure activePlacement always points to an enabled placement in category.placements
@@ -282,6 +284,20 @@ export default function DesignEditorSessionPage({ params }) {
     }
   };
 
+  const loadRazorpaySDK = () =>
+    new Promise((resolve) => {
+      if (typeof window !== 'undefined' && window.Razorpay) {
+        resolve(true);
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+
   const handleConfirmUnifiedOrder = async (e) => {
     e.preventDefault();
     setOrderError('');
@@ -292,14 +308,85 @@ export default function DesignEditorSessionPage({ params }) {
       if (!addrId) return;
     }
 
+    const commonOrderDetails = {
+      address_id: addrId,
+      size_id: selectedSize?.id || null,
+      quantity: Number(quantity) || 1,
+      idempotency_key: idempotencyKey,
+    };
+
     setIsSubmittingOrder(true);
+
+    if (gateway === 'Prepaid') {
+      try {
+        const sdkLoaded = await loadRazorpaySDK();
+        if (!sdkLoaded || typeof window.Razorpay !== 'function') {
+          setOrderError('Could not load Razorpay online payment gateway. Please check your connection or use COD.');
+          setIsSubmittingOrder(false);
+          return;
+        }
+
+        const rzpData = await createPrepaidPayment({
+          ...commonOrderDetails,
+          gateway: 'Prepaid',
+        });
+
+        const selectedAddrObj = addresses.find((a) => a.id === addrId);
+        const rzp = new window.Razorpay({
+          key: rzpData.razorpay_key_id || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+          amount: rzpData.amount,
+          currency: rzpData.currency || 'INR',
+          name: 'CustomCollection',
+          description: `${title || category?.name} (${selectedSize?.name || 'M'} × ${commonOrderDetails.quantity})`,
+          order_id: rzpData.razorpay_order_id,
+          prefill: {
+            name:
+              selectedAddrObj?.full_name ||
+              `${user?.first_name || ''} ${user?.last_name || ''}`.trim(),
+            email: user?.email || '',
+            contact: selectedAddrObj?.phone || user?.phone || '',
+          },
+          handler: async (response) => {
+            try {
+              const verifiedRes = await verifyPrepaidPayment({
+                ...commonOrderDetails,
+                gateway: 'Prepaid',
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              });
+              if (verifiedRes?.order_number) {
+                setIsOrderModalOpen(false);
+                router.push(`/account/orders/${encodeURIComponent(verifiedRes.order_number)}`);
+              } else {
+                setOrderError('Payment succeeded, but order number was missing. Check My Orders.');
+                setIsSubmittingOrder(false);
+              }
+            } catch (err) {
+              setOrderError(err.message || 'Payment verification failed. Contact support.');
+              setIsSubmittingOrder(false);
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              setOrderError('Online payment cancelled. No order was placed.');
+              setIsSubmittingOrder(false);
+            },
+          },
+          theme: { color: '#f97316' },
+        });
+        rzp.open();
+      } catch (err) {
+        setOrderError(err.message || 'Failed to initiate online payment.');
+        setIsSubmittingOrder(false);
+      }
+      return;
+    }
+
     try {
       const res = await submitUnifiedOrder({
-        address_id: addrId,
-        size_id: selectedSize?.id || null,
-        quantity: Number(quantity) || 1,
-        gateway,
-        idempotency_key: idempotencyKey,
+        ...commonOrderDetails,
+        gateway: 'COD',
       });
 
       if (res?.order_number) {
@@ -322,9 +409,9 @@ export default function DesignEditorSessionPage({ params }) {
 
   if (authLoading || !user || isLoading) {
     return (
-      <div className="min-h-[75vh] flex flex-col items-center justify-center p-8 pt-28">
-        <Loader2 className="w-10 h-10 animate-spin text-orange-500 mb-4" />
-        <p className="text-sm font-semibold text-neutral-600 dark:text-neutral-400">
+      <div className="min-h-[75vh] flex flex-col items-center justify-center p-8 pt-28 bg-background">
+        <Loader2 className="w-9 h-9 animate-spin text-accent mb-4" />
+        <p className="text-xs uppercase tracking-widest text-text-secondary">
           {authLoading || !user ? 'Checking account access...' : 'Loading Custom Design Studio...'}
         </p>
       </div>
@@ -334,14 +421,14 @@ export default function DesignEditorSessionPage({ params }) {
   if (error && !session) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center p-8 pt-28 max-w-md mx-auto text-center">
-        <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-4">
+        <div className="w-12 h-12 rounded-full bg-error-light text-error flex items-center justify-center mb-4">
           <AlertCircle className="w-6 h-6" />
         </div>
-        <h2 className="text-lg font-bold mb-2">Design Unavailable</h2>
-        <p className="text-xs text-neutral-500 mb-6">{error}</p>
+        <h2 className="text-base font-semibold uppercase tracking-widest text-text-primary mb-2">Design Unavailable</h2>
+        <p className="text-xs text-text-secondary mb-6">{error}</p>
         <Link
           href="/design"
-          className="px-5 py-2.5 rounded-xl bg-neutral-900 text-white text-xs font-bold uppercase tracking-wider"
+          className="px-5 py-2.5 bg-primary hover:bg-accent text-background hover:text-primary text-xs font-semibold uppercase tracking-widest transition-colors"
         >
           Return to Design Studio
         </Link>
@@ -350,17 +437,17 @@ export default function DesignEditorSessionPage({ params }) {
   }
 
   return (
-    <div className="min-h-screen bg-neutral-100/60 dark:bg-neutral-950 pt-20 sm:pt-24 pb-16">
+    <div className="min-h-screen bg-surface pt-20 sm:pt-24 pb-16">
       {/* Studio Sub-Header Bar */}
-      <div className="bg-white dark:bg-neutral-900 border-b border-neutral-200 dark:border-neutral-800 sticky top-20 sm:top-24 z-30 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="bg-background border-b border-border sticky top-20 sm:top-24 z-30">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <Link
               href="/design"
-              className="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              className="p-1.5 sm:p-2 rounded hover:bg-surface text-text-secondary hover:text-text-primary transition-colors flex items-center gap-1 text-xs font-semibold uppercase tracking-wider shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Studio</span>
+              <span className="hidden sm:inline">Studio</span>
             </Link>
 
             <input
@@ -370,19 +457,19 @@ export default function DesignEditorSessionPage({ params }) {
               maxLength={200}
               placeholder="Design title..."
               aria-label="Design Title"
-              className="min-w-[180px] sm:w-72 px-3 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-xs sm:text-sm font-bold text-neutral-900 dark:text-neutral-100 focus:outline-hidden focus:border-orange-500"
+              className="min-w-0 flex-1 sm:max-w-xs px-2.5 sm:px-3 py-1.5 rounded border border-border bg-surface text-xs sm:text-sm font-medium text-text-primary focus:outline-hidden focus:border-accent"
             />
           </div>
 
           <div className="hidden lg:block text-center truncate">
-            <span className="text-xs text-neutral-500 font-semibold">
+            <span className="text-xs text-text-secondary uppercase tracking-wider">
               {category?.name} • {selectedColor?.name || 'White'} • Size {selectedSize?.name || 'M'}
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {lastSavedAt && saveStatus !== 'saving' && (
-              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-success">
                 <Check className="w-3.5 h-3.5" /> Saved at {lastSavedAt}
               </span>
             )}
@@ -390,22 +477,23 @@ export default function DesignEditorSessionPage({ params }) {
               type="button"
               disabled={isSaving}
               onClick={handleSaveDesign}
-              className="py-2 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50"
+              className="py-2 px-3 sm:px-4 rounded-lg bg-primary hover:bg-accent text-background hover:text-primary text-[11px] sm:text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
             >
               {isSaving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Save className="w-4 h-4" />
+                <Save className="w-3.5 h-3.5" />
               )}
-              <span>{isSaving ? 'Saving...' : 'Save Design'}</span>
+              <span>{isSaving ? 'Saving...' : 'Save'}</span>
+              <span className="hidden sm:inline">{isSaving ? '' : 'Design'}</span>
             </button>
           </div>
         </div>
       </div>
 
       {/* Main Studio Body */}
-      <main className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-8 py-6">
-        <div className="flex flex-col lg:flex-row gap-6 items-start justify-center">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+        <div className="flex flex-col lg:flex-row gap-4 sm:gap-6 items-start justify-center">
           <PlacementSidebar
             activePlacement={activePlacement}
             onSelectPlacement={setActivePlacement}
@@ -457,21 +545,21 @@ export default function DesignEditorSessionPage({ params }) {
 
       {/* Unified Platform Order Checkout Modal */}
       {isOrderModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl space-y-5">
-            <div className="flex items-center justify-between pb-4 border-b border-neutral-200 dark:border-neutral-800">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-background border border-border rounded-xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between pb-4 border-b border-border">
               <div>
-                <h2 className="text-base font-extrabold text-neutral-900 dark:text-neutral-100">
+                <h2 className="text-sm sm:text-base font-semibold uppercase tracking-widest text-text-primary">
                   Confirm &amp; Place Custom Order
                 </h2>
-                <p className="text-xs text-neutral-500">
-                  {title || category?.name} • {selectedColor?.name} • Print files exported at 300 DPI
+                <p className="text-xs text-text-secondary mt-0.5">
+                  {title || category?.name} • {selectedColor?.name} • Exported at 300 DPI
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsOrderModalOpen(false)}
-                className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 cursor-pointer"
+                className="p-1.5 rounded text-text-muted hover:text-text-primary cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -479,26 +567,26 @@ export default function DesignEditorSessionPage({ params }) {
 
             {/* Exported Placements Summary */}
             <div className="space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-text-muted">
                 Exported 300 DPI Placements ({exportedPlacements.length})
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {exportedPlacements.map((exp) => (
                   <div
                     key={exp.placement}
-                    className="flex items-center gap-3 p-2.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-800/40"
+                    className="flex items-center gap-3 p-2.5 rounded-lg border border-border bg-surface"
                   >
                     <img
                       src={exp.mockup_link}
                       alt={exp.placement}
-                      className="w-14 h-14 rounded-lg object-contain bg-white border"
+                      className="w-14 h-14 rounded object-contain bg-white border border-border-light"
                     />
                     <div className="text-xs min-w-0">
-                      <div className="font-bold uppercase text-orange-600">{exp.placement}</div>
-                      <div className="text-neutral-600 dark:text-neutral-300">
+                      <div className="font-semibold uppercase tracking-wider text-accent-dark">{exp.placement}</div>
+                      <div className="text-text-primary font-medium">
                         {exp.width_inches}&quot; × {exp.height_inches}&quot; @ {exp.dpi || 300} DPI
                       </div>
-                      <div className="text-[10px] text-neutral-400 truncate">
+                      <div className="text-[10px] text-text-muted truncate">
                         {exp.width_px}×{exp.height_px}px •{' '}
                         {exp.file_size_bytes >= 1024 * 1024
                           ? `${(exp.file_size_bytes / (1024 * 1024)).toFixed(2)} MB`
@@ -511,7 +599,7 @@ export default function DesignEditorSessionPage({ params }) {
             </div>
 
             {orderError && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+              <div className="p-3 rounded-lg bg-error-light border border-error/30 text-error text-xs font-medium">
                 {orderError}
               </div>
             )}
@@ -520,7 +608,7 @@ export default function DesignEditorSessionPage({ params }) {
               {/* Size, Quantity & Payment */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div>
-                  <label className="block font-bold text-neutral-600 dark:text-neutral-300 mb-1">
+                  <label className="block font-semibold uppercase tracking-wider text-[11px] text-text-secondary mb-1">
                     Size
                   </label>
                   <select
@@ -531,7 +619,7 @@ export default function DesignEditorSessionPage({ params }) {
                       );
                       if (chosen) setSelectedSize(chosen);
                     }}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-text-primary"
                   >
                     {(category?.sizes || []).map((s) => (
                       <option key={s.id} value={s.id}>
@@ -542,7 +630,7 @@ export default function DesignEditorSessionPage({ params }) {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-neutral-600 dark:text-neutral-300 mb-1">
+                  <label className="block font-semibold uppercase tracking-wider text-[11px] text-text-secondary mb-1">
                     Quantity
                   </label>
                   <input
@@ -551,22 +639,22 @@ export default function DesignEditorSessionPage({ params }) {
                     max={50}
                     value={quantity}
                     onChange={(e) => setQuantity(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-text-primary"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-neutral-600 dark:text-neutral-300 mb-1">
+                  <label className="block font-semibold uppercase tracking-wider text-[11px] text-text-secondary mb-1">
                     Payment Method
                   </label>
                   <div className="relative">
-                    <CreditCard className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-2.5 pointer-events-none" />
+                    <CreditCard className="w-3.5 h-3.5 text-text-muted absolute left-3 top-2.5 pointer-events-none" />
                     <select
                       value={gateway}
                       onChange={(e) => setGateway(e.target.value)}
-                      className="w-full pl-8 pr-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                      className="w-full pl-8 pr-3 py-2 rounded-lg border border-border bg-background text-text-primary"
                     >
-                      <option value="Prepaid">Prepaid</option>
+                      <option value="Prepaid">Prepaid (Razorpay UPI / Cards)</option>
                       <option value="COD">Cash on Delivery (COD)</option>
                     </select>
                   </div>
@@ -576,14 +664,14 @@ export default function DesignEditorSessionPage({ params }) {
               {/* Saved Delivery Address Selector */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400 flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-orange-500" /> Delivery Address
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-text-muted flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-accent" /> Delivery Address
                   </span>
                   {addresses.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setShowNewAddressForm((v) => !v)}
-                      className="text-xs font-bold text-orange-600 hover:underline flex items-center gap-1 cursor-pointer"
+                      className="text-xs font-semibold text-accent-dark hover:underline flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       {showNewAddressForm ? 'Use Saved Address' : 'Add New Address'}
@@ -592,18 +680,18 @@ export default function DesignEditorSessionPage({ params }) {
                 </div>
 
                 {loadingAddresses ? (
-                  <div className="flex items-center gap-2 text-xs text-neutral-500 py-3">
-                    <Loader2 className="w-4 h-4 animate-spin" /> Loading saved addresses...
+                  <div className="flex items-center gap-2 text-xs text-text-secondary py-3">
+                    <Loader2 className="w-4 h-4 animate-spin text-accent" /> Loading saved addresses...
                   </div>
                 ) : !showNewAddressForm && addresses.length > 0 ? (
                   <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                     {addresses.map((addr) => (
                       <label
                         key={addr.id}
-                        className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors text-xs ${
+                        className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors text-xs ${
                           selectedAddressId === addr.id
-                            ? 'border-orange-500 bg-orange-50/40 dark:bg-orange-950/20'
-                            : 'border-neutral-200 dark:border-neutral-800 hover:border-neutral-300'
+                            ? 'border-accent bg-secondary/50'
+                            : 'border-border hover:border-accent/50'
                         }`}
                       >
                         <input
@@ -611,19 +699,19 @@ export default function DesignEditorSessionPage({ params }) {
                           name="delivery_address"
                           checked={selectedAddressId === addr.id}
                           onChange={() => setSelectedAddressId(addr.id)}
-                          className="mt-0.5 accent-orange-500"
+                          className="mt-0.5 accent-accent"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+                          <div className="font-semibold text-text-primary flex items-center gap-2">
                             <span>{addr.full_name}</span>
                             {addr.is_default && (
-                              <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 font-bold">
+                              <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 border border-accent/40 bg-background text-accent-dark font-semibold">
                                 Default
                               </span>
                             )}
                           </div>
-                          <div className="text-neutral-500 mt-0.5">{addr.phone}</div>
-                          <div className="text-neutral-600 dark:text-neutral-300 mt-0.5">
+                          <div className="text-text-secondary mt-0.5">{addr.phone}</div>
+                          <div className="text-text-secondary mt-0.5">
                             {addr.address_line_1}
                             {addr.address_line_2 ? `, ${addr.address_line_2}` : ''}, {addr.city},{' '}
                             {addr.state} — {addr.pincode}
@@ -633,73 +721,73 @@ export default function DesignEditorSessionPage({ params }) {
                     ))}
                   </div>
                 ) : (
-                  <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-800/30 space-y-3 text-xs">
+                  <div className="p-4 rounded-lg border border-border bg-surface space-y-3 text-xs">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block font-semibold mb-1">Full Name *</label>
+                        <label className="block font-medium mb-1">Full Name *</label>
                         <input
                           required
                           value={newAddress.full_name}
                           onChange={(e) => setNewAddress({ ...newAddress, full_name: e.target.value })}
-                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                          className="w-full px-3 py-2 rounded-lg border border-border bg-background"
                         />
                       </div>
                       <div>
-                        <label className="block font-semibold mb-1">Phone (10 digits) *</label>
+                        <label className="block font-medium mb-1">Phone (10 digits) *</label>
                         <input
                           required
                           value={newAddress.phone}
                           onChange={(e) => setNewAddress({ ...newAddress, phone: e.target.value })}
                           placeholder="9876543210"
-                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                          className="w-full px-3 py-2 rounded-lg border border-border bg-background"
                         />
                       </div>
                       <div className="sm:col-span-2">
-                        <label className="block font-semibold mb-1">Address Line 1 *</label>
+                        <label className="block font-medium mb-1">Address Line 1 *</label>
                         <input
                           required
                           value={newAddress.address_line_1}
                           onChange={(e) =>
                             setNewAddress({ ...newAddress, address_line_1: e.target.value })
                           }
-                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                          className="w-full px-3 py-2 rounded-lg border border-border bg-background"
                         />
                       </div>
                       <div className="sm:col-span-2">
-                        <label className="block font-semibold mb-1">Address Line 2</label>
+                        <label className="block font-medium mb-1">Address Line 2</label>
                         <input
                           value={newAddress.address_line_2}
                           onChange={(e) =>
                             setNewAddress({ ...newAddress, address_line_2: e.target.value })
                           }
-                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                          className="w-full px-3 py-2 rounded-lg border border-border bg-background"
                         />
                       </div>
                       <div>
-                        <label className="block font-semibold mb-1">City *</label>
+                        <label className="block font-medium mb-1">City *</label>
                         <input
                           required
                           value={newAddress.city}
                           onChange={(e) => setNewAddress({ ...newAddress, city: e.target.value })}
-                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                          className="w-full px-3 py-2 rounded-lg border border-border bg-background"
                         />
                       </div>
                       <div>
-                        <label className="block font-semibold mb-1">State *</label>
+                        <label className="block font-medium mb-1">State *</label>
                         <input
                           required
                           value={newAddress.state}
                           onChange={(e) => setNewAddress({ ...newAddress, state: e.target.value })}
-                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                          className="w-full px-3 py-2 rounded-lg border border-border bg-background"
                         />
                       </div>
                       <div>
-                        <label className="block font-semibold mb-1">PIN Code *</label>
+                        <label className="block font-medium mb-1">PIN Code *</label>
                         <input
                           required
                           value={newAddress.pincode}
                           onChange={(e) => setNewAddress({ ...newAddress, pincode: e.target.value })}
-                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                          className="w-full px-3 py-2 rounded-lg border border-border bg-background"
                         />
                       </div>
                       <div className="flex items-center pt-5">
@@ -710,9 +798,9 @@ export default function DesignEditorSessionPage({ params }) {
                             onChange={(e) =>
                               setNewAddress({ ...newAddress, is_default: e.target.checked })
                             }
-                            className="accent-orange-500"
+                            className="accent-accent"
                           />
-                          <span className="font-semibold">Save as default address</span>
+                          <span className="font-medium">Save as default address</span>
                         </label>
                       </div>
                     </div>
@@ -721,37 +809,37 @@ export default function DesignEditorSessionPage({ params }) {
               </div>
 
               {/* Price Summary */}
-              <div className="rounded-xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-800 p-4 space-y-1.5 text-xs">
-                <div className="flex justify-between text-neutral-600 dark:text-neutral-300">
+              <div className="rounded-lg bg-surface border border-border p-4 space-y-1.5 text-xs">
+                <div className="flex justify-between text-text-secondary">
                   <span>
                     Subtotal ({quantity} × {formatPrice(unitPrice)})
                   </span>
                   <span>{formatPrice(subtotal)}</span>
                 </div>
-                <div className="flex justify-between text-neutral-600 dark:text-neutral-300">
+                <div className="flex justify-between text-text-secondary">
                   <span>Shipping</span>
-                  <span className={shippingCost === 0 ? 'text-emerald-600 font-bold' : ''}>
+                  <span className={shippingCost === 0 ? 'text-success font-semibold' : ''}>
                     {shippingCost === 0 ? 'Free' : formatPrice(shippingCost)}
                   </span>
                 </div>
-                <div className="flex justify-between font-extrabold text-sm text-neutral-900 dark:text-neutral-100 border-t border-neutral-200 dark:border-neutral-700 pt-2">
+                <div className="flex justify-between font-semibold text-sm text-text-primary border-t border-border pt-2">
                   <span>Total</span>
                   <span>{formatPrice(orderTotal)}</span>
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsOrderModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold cursor-pointer"
+                  className="px-4 py-2.5 rounded-lg border border-border text-xs font-semibold uppercase tracking-wider text-text-primary cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingOrder || isSavingAddress}
-                  className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2.5 rounded-lg bg-primary hover:bg-accent text-background hover:text-primary text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all"
                 >
                   {isSubmittingOrder || isSavingAddress ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -759,7 +847,13 @@ export default function DesignEditorSessionPage({ params }) {
                     <PackageCheck className="w-4 h-4" />
                   )}
                   <span>
-                    {isSubmittingOrder ? 'Placing Order...' : 'Confirm & Place Order'}
+                    {isSubmittingOrder
+                      ? gateway === 'Prepaid'
+                        ? 'Processing Payment...'
+                        : 'Placing Order...'
+                      : gateway === 'Prepaid'
+                        ? `Pay ${formatPrice(orderTotal)} & Place Order`
+                        : 'Confirm & Place Order (COD)'}
                   </span>
                 </button>
               </div>

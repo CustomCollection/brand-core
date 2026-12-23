@@ -105,7 +105,7 @@ def _should_allow_background(user_prompt, refined_prompt):
     return False
 
 
-def process_user_generation_request(
+def iter_user_generation_events(
     conversation,
     user_prompt,
     reference_file=None,
@@ -114,31 +114,17 @@ def process_user_generation_request(
     session_key="",
 ):
     """
-    End-to-end execution of a conversational design generation turn:
-    1. Handle single reference image attachment if provided.
-    2. Save User AIMessage.
-    3. Retrieve conversation history & latest generated artwork in this chat.
-    4. Call text-to-text LLM (GLM-4.7-Flash) for intent classification & prompt synthesis.
-    5. If intent is 'chat' (e.g. 'hi', greeting):
-       - Return conversational response immediately without calling diffusion model.
-       - Zero tokens deducted!
-    6. If intent is 'generate_image':
-       - Verify token account (must have >= 1 token).
-       - Call diffusion model (FLUX.2 Klein 4B) with latest artwork context.
-       - Auto-transparentize background for DTG/DTF printing UNLESS user requested background.
-       - Upload to AWS S3.
-       - Deduct 1 token (free daily first, then purchased).
-       - Save assistant message & GeneratedArtwork.
+    Generator executing a conversational design generation turn in stages so callers
+    can either stream real-time progress (thinking -> generating_image -> complete)
+    or consume the final payload synchronously.
     """
     start_time = time.time()
     token_account = get_or_create_token_account(user=user, session_key=session_key)
 
-    # 1. Reference image handling (max 1 active reference per cycle)
     ref_image_url = reference_url
     if reference_file:
         ref_image_url = upload_reference_image(reference_file)
 
-    # 2. Record User AIMessage
     user_msg = AIMessage.objects.create(
         conversation=conversation,
         role=AIMessage.Role.USER,
@@ -146,13 +132,13 @@ def process_user_generation_request(
         reference_image_url=ref_image_url or "",
     )
 
-    # 3. Retrieve conversation history & latest generated artwork
+    yield {"type": "stage", "stage": "thinking", "user_message": user_msg}
+
     history = list(conversation.messages.all().order_by("created_at"))
     latest_artwork = conversation.artworks.order_by("-created_at").first()
     latest_artwork_url = latest_artwork.image_url if latest_artwork else None
     latest_artwork_prompt = latest_artwork.prompt_used if latest_artwork else None
 
-    # 4. Text LLM Intent Classification & Prompt Synthesis (with bulletproof error safety)
     try:
         text_result = pipeline.execute_text_generation(
             user_prompt=user_prompt,
@@ -163,7 +149,6 @@ def process_user_generation_request(
         )
     except Exception as e:
         logger.error(f"Text LLM generation failed: {e}")
-        # Never crash with 500: return polite assistant bubble with 0 tokens deducted
         assistant_msg = AIMessage.objects.create(
             conversation=conversation,
             role=AIMessage.Role.ASSISTANT,
@@ -172,20 +157,19 @@ def process_user_generation_request(
             generation_metadata={"error": str(e), "tokens_deducted": 0},
         )
         conversation.save(update_fields=["updated_at"])
-        return {
+        yield {
+            "type": "complete",
             "user_message": user_msg,
             "assistant_message": assistant_msg,
             "artwork": None,
             "tokens_remaining": token_account.available_tokens,
         }
+        return
 
     intent = text_result.get("intent", "generate_image")
     assistant_reply = text_result.get("assistant_reply", "How can I help you design today?")
     refined_prompt = text_result.get("refined_prompt", "")
 
-    # =========================================================================
-    # CASE A: INTENT IS CHAT (Greeting, general question, no image requested)
-    # =========================================================================
     if intent == "chat" or not refined_prompt:
         assistant_msg = AIMessage.objects.create(
             conversation=conversation,
@@ -200,16 +184,15 @@ def process_user_generation_request(
             },
         )
         conversation.save(update_fields=["updated_at"])
-        return {
+        yield {
+            "type": "complete",
             "user_message": user_msg,
             "assistant_message": assistant_msg,
             "artwork": None,
             "tokens_remaining": token_account.available_tokens,
         }
+        return
 
-    # =========================================================================
-    # CASE B: INTENT IS GENERATE IMAGE
-    # =========================================================================
     if token_account.available_tokens < 1:
         error_msg = "You have used all available design tokens. You can buy more tokens anytime or wait for 5 free tokens replenishing at midnight (00:00 IST)."
         assistant_msg = AIMessage.objects.create(
@@ -219,17 +202,20 @@ def process_user_generation_request(
             generated_image_url="",
             generation_metadata={"error": "tokens_exhausted", "tokens_deducted": 0},
         )
-        return {
+        yield {
+            "type": "complete",
             "user_message": user_msg,
             "assistant_message": assistant_msg,
             "artwork": None,
             "tokens_remaining": token_account.available_tokens,
         }
+        return
 
-    # Check if user requested an environmental background scene
+    # Notify streaming UI that diffusion image generation has begun
+    yield {"type": "stage", "stage": "generating_image"}
+
     allow_background = _should_allow_background(user_prompt, refined_prompt)
 
-    # Attempt image generation with graceful error handling
     try:
         image_result = pipeline.execute_image_generation(
             prompt=refined_prompt,
@@ -257,21 +243,21 @@ def process_user_generation_request(
             generation_metadata={"error": err_str, "tokens_deducted": 0},
         )
         conversation.save(update_fields=["updated_at"])
-        return {
+        yield {
+            "type": "complete",
             "user_message": user_msg,
             "assistant_message": assistant_msg,
             "artwork": None,
             "tokens_remaining": token_account.available_tokens,
         }
+        return
 
-    # Upload artwork to AWS S3
     final_image_url = upload_generated_artwork(
         image_bytes=image_result["image_bytes"],
         prompt=refined_prompt,
     )
     elapsed_time = round(time.time() - start_time, 2)
 
-    # Record Assistant message
     assistant_msg = AIMessage.objects.create(
         conversation=conversation,
         role=AIMessage.Role.ASSISTANT,
@@ -289,7 +275,6 @@ def process_user_generation_request(
         },
     )
 
-    # Extract and clean AI-guessed tags for search and recommendations
     raw_tags = text_result.get("tags", [])
     if isinstance(raw_tags, list):
         clean_tags = [str(t).strip().lower() for t in raw_tags if str(t).strip()]
@@ -299,7 +284,6 @@ def process_user_generation_request(
     if not clean_tags and refined_prompt:
         clean_tags = [w.strip().lower() for w in refined_prompt.split() if len(w) > 2 and w.isalpha()][:5]
 
-    # Record GeneratedArtwork
     artwork = GeneratedArtwork.objects.create(
         conversation=conversation,
         message=assistant_msg,
@@ -314,19 +298,46 @@ def process_user_generation_request(
         height=image_result["height"],
     )
 
-    # Deduct 1 token (deducts from daily_free_tokens first, then purchased_tokens)
     token_account.deduct_token()
 
-    # Update conversation stats
     conversation.total_generations += 1
     if not conversation.title or conversation.title == "New Design Chat":
         words = user_prompt.split()
         conversation.title = " ".join(words[:5]).capitalize()
     conversation.save(update_fields=["total_generations", "title", "updated_at"])
 
-    return {
+    yield {
+        "type": "complete",
         "user_message": user_msg,
         "assistant_message": assistant_msg,
         "artwork": artwork,
         "tokens_remaining": token_account.available_tokens,
     }
+
+
+def process_user_generation_request(
+    conversation,
+    user_prompt,
+    reference_file=None,
+    reference_url="",
+    user=None,
+    session_key="",
+):
+    """Synchronous wrapper returning the final completion payload."""
+    final_result = None
+    for event in iter_user_generation_events(
+        conversation=conversation,
+        user_prompt=user_prompt,
+        reference_file=reference_file,
+        reference_url=reference_url,
+        user=user,
+        session_key=session_key,
+    ):
+        if event.get("type") == "complete":
+            final_result = {
+                "user_message": event["user_message"],
+                "assistant_message": event["assistant_message"],
+                "artwork": event["artwork"],
+                "tokens_remaining": event["tokens_remaining"],
+            }
+    return final_result
