@@ -7,11 +7,12 @@ filters, search, and proper field grouping for efficient product management.
 
 from django.contrib import admin
 from django.utils.html import format_html
+from unfold.admin import ModelAdmin, TabularInline
 
 from .models import Color, Product, ProductImage, Size
 
 
-class ProductImageInline(admin.TabularInline):
+class ProductImageInline(TabularInline):
     """Inline for managing product images within the product form."""
 
     model = ProductImage
@@ -31,7 +32,7 @@ class ProductImageInline(admin.TabularInline):
 
 
 @admin.register(Product)
-class ProductAdmin(admin.ModelAdmin):
+class ProductAdmin(ModelAdmin):
     """Comprehensive product admin with all management features."""
 
     list_display = (
@@ -138,14 +139,14 @@ class ProductAdmin(admin.ModelAdmin):
 
 
 @admin.register(Size)
-class SizeAdmin(admin.ModelAdmin):
+class SizeAdmin(ModelAdmin):
     list_display = ("name", "sort_order")
     ordering = ("sort_order",)
     list_editable = ("sort_order",)
 
 
 @admin.register(Color)
-class ColorAdmin(admin.ModelAdmin):
+class ColorAdmin(ModelAdmin):
     list_display = ("name", "hex_code", "color_swatch", "sort_order")
     ordering = ("sort_order",)
     list_editable = ("sort_order",)

@@ -29,6 +29,10 @@ class PrintingMethodSerializer(serializers.ModelSerializer):
             "code",
             "qikink_print_type_id",
             "description",
+            "rate_per_sq_in",
+            "min_charge",
+            "pocket_sleeve_fee",
+            "is_default",
             "max_width_inches",
             "max_height_inches",
             "additional_cost",
@@ -62,6 +66,7 @@ class CategoryListSerializer(serializers.ModelSerializer):
     placements_count = serializers.SerializerMethodField()
     front_layers = serializers.SerializerMethodField()
     printing_methods = PrintingMethodSerializer(many=True, read_only=True)
+    display_base_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
 
     class Meta:
         model = Category
@@ -72,6 +77,8 @@ class CategoryListSerializer(serializers.ModelSerializer):
             "sku_prefix",
             "short_description",
             "base_price",
+            "display_base_price",
+            "gst_percent",
             "main_image",
             "front_mockup",
             "back_mockup",
@@ -109,6 +116,7 @@ class CategoryDetailSerializer(serializers.ModelSerializer):
     mockups = serializers.SerializerMethodField()
     color_mockups = serializers.SerializerMethodField()
     masks = serializers.SerializerMethodField()
+    display_base_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
 
     class Meta:
         model = Category
@@ -121,6 +129,8 @@ class CategoryDetailSerializer(serializers.ModelSerializer):
             "description",
             "short_description",
             "base_price",
+            "display_base_price",
+            "gst_percent",
             "main_image",
             "sizes",
             "colors",

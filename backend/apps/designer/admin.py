@@ -4,11 +4,12 @@ Admin configuration for Fabric.js Design Editor.
 
 from django.contrib import admin
 from django.utils.html import format_html
+from unfold.admin import ModelAdmin, TabularInline
 
 from .models import DesignAsset, DesignSession, DesignVersion, PlacementDesign
 
 
-class PlacementDesignInline(admin.TabularInline):
+class PlacementDesignInline(TabularInline):
     model = PlacementDesign
     extra = 0
     fields = (
@@ -35,7 +36,7 @@ class PlacementDesignInline(admin.TabularInline):
     preview_render.short_description = "Preview"
 
 
-class DesignVersionInline(admin.TabularInline):
+class DesignVersionInline(TabularInline):
     model = DesignVersion
     extra = 0
     fields = ("version_number", "is_final_order", "created_at")
@@ -43,7 +44,7 @@ class DesignVersionInline(admin.TabularInline):
 
 
 @admin.register(DesignSession)
-class DesignSessionAdmin(admin.ModelAdmin):
+class DesignSessionAdmin(ModelAdmin):
     list_display = (
         "title",
         "user",
@@ -68,7 +69,7 @@ class DesignSessionAdmin(admin.ModelAdmin):
 
 
 @admin.register(PlacementDesign)
-class PlacementDesignAdmin(admin.ModelAdmin):
+class PlacementDesignAdmin(ModelAdmin):
     list_display = (
         "session",
         "placement",
@@ -85,14 +86,14 @@ class PlacementDesignAdmin(admin.ModelAdmin):
 
 
 @admin.register(DesignVersion)
-class DesignVersionAdmin(admin.ModelAdmin):
+class DesignVersionAdmin(ModelAdmin):
     list_display = ("session", "version_number", "is_final_order", "created_at")
     list_filter = ("is_final_order",)
     search_fields = ("session__title", "session__id")
 
 
 @admin.register(DesignAsset)
-class DesignAssetAdmin(admin.ModelAdmin):
+class DesignAssetAdmin(ModelAdmin):
     list_display = (
         "original_filename",
         "user",

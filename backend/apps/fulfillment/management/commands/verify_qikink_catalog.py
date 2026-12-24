@@ -143,6 +143,7 @@ class Command(BaseCommand):
                     shipping_address=SAMPLE_SHIPPING_ADDRESS,
                     quantity=1,
                     gateway="Prepaid",
+                    auto_send_to_qikink=True,
                 )
                 results.append((cat.sku_prefix, mapping.provider_sku, "fr", "200", f"order_id={fo.qikink_order_id}"))
             except BadRequest as exc:
@@ -172,6 +173,7 @@ class Command(BaseCommand):
                     shipping_address=SAMPLE_SHIPPING_ADDRESS,
                     quantity=1,
                     gateway="Prepaid",
+                    auto_send_to_qikink=True,
                 )
                 results.append(
                     (f"{crew_cat.sku_prefix} (MULTI)", crew_mapping.provider_sku, "fr+bk+lp", "200", f"order_id={fo.qikink_order_id}")

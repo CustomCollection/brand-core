@@ -27,6 +27,7 @@ from apps.orders.models import Order, OrderItem, Shipment
 from apps.orders.services import calculate_shipping, send_order_confirmation_email
 from apps.payments.models import Payment
 from apps.payments.services import get_razorpay_client
+from apps.pricing.services import calculate_qikink_pricing
 from apps.products.models import Size
 
 from .models import FulfillmentOrder, ProviderAuthToken
@@ -327,7 +328,14 @@ class QikinkAdapter:
         )
         return token
 
-    def create_order(self, payload, order=None, design_session=None, idempotency_key=""):
+    def create_order(
+        self,
+        payload,
+        order=None,
+        design_session=None,
+        idempotency_key="",
+        fulfillment_order=None,
+    ):
         """
         Submit an order payload to POST /api/order/create and persist FulfillmentOrder.
         Records FAILED status cleanly if Qikink rejects or errors out.
@@ -340,18 +348,24 @@ class QikinkAdapter:
             "Content-Type": "application/json",
         }
 
-        fulfillment_order = FulfillmentOrder.objects.create(
-            order=order,
-            design_session=design_session,
-            provider="qikink",
-            environment=self.environment,
-            qikink_order_number=payload["order_number"],
-            sku=payload["line_items"][0]["sku"] if payload.get("line_items") else "",
-            status=FulfillmentOrder.Status.PENDING,
-            fulfillment_status="pending",
-            idempotency_key=idempotency_key or "",
-            request_payload=payload,
-        )
+        if fulfillment_order is None or fulfillment_order.status == FulfillmentOrder.Status.FAILED:
+            fulfillment_order = FulfillmentOrder.objects.create(
+                order=order,
+                design_session=design_session,
+                provider="qikink",
+                environment=self.environment,
+                qikink_order_number=payload["order_number"],
+                sku=payload["line_items"][0]["sku"] if payload.get("line_items") else "",
+                status=FulfillmentOrder.Status.PENDING,
+                fulfillment_status="pending",
+                idempotency_key=idempotency_key or "",
+                request_payload=payload,
+            )
+        else:
+            fulfillment_order.environment = self.environment
+            fulfillment_order.request_payload = payload
+            fulfillment_order.error_message = ""
+            fulfillment_order.save(update_fields=["environment", "request_payload", "error_message", "updated_at"])
 
         try:
             resp = _post_with_tls_retry(url, json=payload, headers=headers, timeout=30)
@@ -377,6 +391,7 @@ class QikinkAdapter:
             fulfillment_order.status = FulfillmentOrder.Status.CREATED
             fulfillment_order.fulfillment_status = "confirmed"
             fulfillment_order.raw_qikink_status = "Live"
+            fulfillment_order.error_message = ""
             fulfillment_order.save(
                 update_fields=[
                     "qikink_order_id",
@@ -384,6 +399,7 @@ class QikinkAdapter:
                     "status",
                     "fulfillment_status",
                     "raw_qikink_status",
+                    "error_message",
                     "updated_at",
                 ]
             )
@@ -532,13 +548,13 @@ def prepare_design_order_context(
     size_id=None,
     quantity=1,
     gateway="Prepaid",
+    air_shipping=False,
     user=None,
     verify_urls=True,
 ):
     """
     Validate placements, shipping address, SKU mapping, S3 asset accessibility,
-    and Qikink payload schema before either creating a Razorpay order or
-    submitting to Qikink.
+    Qikink payload schema, and server-side zero-loss pricing before creating any order.
     """
     if gateway not in ("COD", "Prepaid"):
         raise BadRequest("gateway must be 'COD' or 'Prepaid' (case-sensitive).")
@@ -642,10 +658,33 @@ def prepare_design_order_context(
     size = design_session.selected_size or category.sizes.first()
     sku = resolve_qikink_sku(category, color, size)
 
-    unit_price = Decimal(str(category.base_price))
-    subtotal = unit_price * qty
-    shipping_cost = Decimal(str(calculate_shipping(subtotal)))
-    total_value = subtotal + shipping_cost
+    # Authoritative server-side Qikink pricing calculation (never trust client totals)
+    pricing_placements = [
+        {
+            "zone": p["placement"],
+            "width_in": p["width_inches"],
+            "height_in": p["height_inches"],
+        }
+        for p in snapshot_placements
+    ]
+    pricing_res = calculate_qikink_pricing(
+        category=category,
+        placements=pricing_placements,
+        print_method=design_session.selected_printing_method,
+        is_cod=(gateway == "COD"),
+        air_shipping=bool(air_shipping),
+        quantity=qty,
+    )
+    dec = pricing_res["decimals"]
+    internal_pricing = pricing_res["internal"]
+    print_type_id = str(internal_pricing.get("qikink_print_type_id") or DTF_PRINT_TYPE_ID)
+
+    unit_price = dec["base_display_price"] + dec["print_total_per_unit"]
+    subtotal = dec["customer_subtotal"]
+    shipping_cost = dec["shipping_cost"]
+    total_value = dec["customer_total"]
+    actual_qikink_cost = dec["actual_qikink_cost"]
+    net_margin = dec["net_margin"]
 
     if verify_urls and getattr(settings, "QIKINK_VERIFY_ASSET_URLS", True):
         verify_public_urls_accessible(
@@ -660,7 +699,7 @@ def prepare_design_order_context(
         "line_items": [
             {
                 "search_from_my_products": 0,
-                "print_type_id": DTF_PRINT_TYPE_ID,
+                "print_type_id": print_type_id,
                 "quantity": str(qty),
                 "price": f"{unit_price:.2f}",
                 "sku": sku[:50],
@@ -675,6 +714,7 @@ def prepare_design_order_context(
         "effective_user": effective_user,
         "qty": qty,
         "gateway": gateway,
+        "air_shipping": bool(air_shipping),
         "category": category,
         "color": color,
         "size": size,
@@ -683,6 +723,10 @@ def prepare_design_order_context(
         "subtotal": subtotal,
         "shipping_cost": shipping_cost,
         "total_value": total_value,
+        "actual_qikink_cost": actual_qikink_cost,
+        "net_margin": net_margin,
+        "pricing_internal": internal_pricing,
+        "customer_phone": clean_addr["phone"],
         "platform_snapshot": platform_snapshot,
         "snapshot_placements": snapshot_placements,
         "payload": payload,
@@ -703,14 +747,25 @@ def _persist_internal_design_order(
     if not effective_user:
         return None
 
+    qikink_oid = fulfillment_order.qikink_order_id if (fulfillment_order and fulfillment_order.qikink_order_id) else None
+    qikink_resp = fulfillment_order.response_payload if (fulfillment_order and fulfillment_order.response_payload) else None
+    sent_at = timezone.now() if status_value == Order.Status.SENT_TO_QIKINK else None
+
     internal_order = Order.objects.create(
         user=effective_user,
+        customer_phone=ctx.get("customer_phone", ""),
         shipping_address=ctx["platform_snapshot"],
         subtotal=ctx["subtotal"],
         shipping_cost=ctx["shipping_cost"],
         total=ctx["total_value"],
+        price_breakdown_json=ctx.get("pricing_internal", {}),
+        actual_qikink_cost=ctx.get("actual_qikink_cost", Decimal("0.00")),
+        net_margin=ctx.get("net_margin", Decimal("0.00")),
         status=status_value,
         notes=notes,
+        qikink_order_id=qikink_oid,
+        qikink_response_json=qikink_resp,
+        sent_at=sent_at,
     )
     snapshot_placements = ctx["snapshot_placements"]
     primary_thumb = (
@@ -736,6 +791,8 @@ def _persist_internal_design_order(
             "color_hex": ctx["color"].hex_code if ctx["color"] else "#FFFFFF",
             "size_name": ctx["size"].name if ctx["size"] else "M",
             "gateway": ctx["gateway"],
+            "air_shipping": ctx.get("air_shipping", False),
+            "pricing_breakdown": ctx.get("pricing_internal", {}),
             "placements": snapshot_placements,
         },
     )
@@ -776,25 +833,27 @@ def submit_design_session_to_qikink(
     size_id=None,
     quantity=1,
     gateway="Prepaid",
+    air_shipping=False,
     user=None,
     idempotency_key="",
     payment_record_kwargs=None,
+    auto_send_to_qikink=False,
 ):
     """
-    Unified order submission from an exported DesignSession:
-      - Accepts saved user Address ID or explicit shipping_address dict
-      - Runs pre-flight Qikink validation + S3 accessibility check
-      - Prevents duplicate Qikink orders via idempotency_key
-      - Submits DTF order to Qikink POST /api/order/create
-      - On Qikink success, atomically creates Order + OrderItem + Payment + FulfillmentOrder
+    Unified custom design order placement:
+      - Computes zero-loss Qikink pricing & margin snapshot server-side
+      - Default (auto_send_to_qikink=False): creates Order in `pending_review`
+        plus a queued FulfillmentOrder WITHOUT calling Qikink yet, allowing
+        admin call verification and one-click 'Send to Qikink' review.
+      - CLI/Test override (auto_send_to_qikink=True): submits straight to Qikink.
     """
     if idempotency_key:
         existing = (
             FulfillmentOrder.objects.filter(
                 idempotency_key=idempotency_key,
-                status=FulfillmentOrder.Status.CREATED,
                 order__isnull=False,
             )
+            .exclude(status=FulfillmentOrder.Status.FAILED)
             .select_related("order")
             .first()
         )
@@ -808,28 +867,50 @@ def submit_design_session_to_qikink(
         size_id=size_id,
         quantity=quantity,
         gateway=gateway,
+        air_shipping=air_shipping,
         user=user,
     )
 
-    # Call Qikink BEFORE creating the visible platform Order so failed Qikink calls
-    # record on FulfillmentOrder without creating broken ghost orders in My Orders.
-    adapter = QikinkAdapter()
-    fulfillment_order = adapter.create_order(
-        payload=ctx["payload"],
-        order=None,
-        design_session=design_session,
-        idempotency_key=idempotency_key,
-    )
-
-    with transaction.atomic():
-        internal_order = _persist_internal_design_order(
+    if auto_send_to_qikink:
+        adapter = QikinkAdapter()
+        fulfillment_order = adapter.create_order(
+            payload=ctx["payload"],
+            order=None,
             design_session=design_session,
-            ctx=ctx,
-            status_value=Order.Status.CONFIRMED,
-            notes=f"Custom Design '{design_session.title}' (Qikink #{fulfillment_order.qikink_order_id})",
-            fulfillment_order=fulfillment_order,
-            payment_record_kwargs=payment_record_kwargs,
+            idempotency_key=idempotency_key,
         )
+        with transaction.atomic():
+            internal_order = _persist_internal_design_order(
+                design_session=design_session,
+                ctx=ctx,
+                status_value=Order.Status.SENT_TO_QIKINK,
+                notes=f"Custom Design '{design_session.title}' (Qikink #{fulfillment_order.qikink_order_id})",
+                fulfillment_order=fulfillment_order,
+                payment_record_kwargs=payment_record_kwargs,
+            )
+    else:
+        adapter_env = "sandbox" if "sandbox" in settings.QIKINK_BASE_URL.lower() else "live"
+        with transaction.atomic():
+            fulfillment_order = FulfillmentOrder.objects.create(
+                order=None,
+                design_session=design_session,
+                provider="qikink",
+                environment=adapter_env,
+                qikink_order_number=ctx["payload"]["order_number"],
+                sku=ctx["sku"],
+                status=FulfillmentOrder.Status.PENDING,
+                fulfillment_status="pending_review",
+                idempotency_key=idempotency_key or "",
+                request_payload=ctx["payload"],
+            )
+            internal_order = _persist_internal_design_order(
+                design_session=design_session,
+                ctx=ctx,
+                status_value=Order.Status.PENDING_REVIEW,
+                notes=f"Custom Design '{design_session.title}' awaiting manual review",
+                fulfillment_order=fulfillment_order,
+                payment_record_kwargs=payment_record_kwargs,
+            )
 
     if internal_order:
         try:
@@ -847,6 +928,7 @@ def create_design_prepaid_razorpay_order(
     shipping_address=None,
     size_id=None,
     quantity=1,
+    air_shipping=False,
     user=None,
     idempotency_key="",
 ):
@@ -862,6 +944,7 @@ def create_design_prepaid_razorpay_order(
         size_id=size_id,
         quantity=quantity,
         gateway="Prepaid",
+        air_shipping=air_shipping,
         user=user,
     )
     if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
@@ -910,13 +993,13 @@ def verify_and_submit_prepaid_design_order(
     shipping_address=None,
     size_id=None,
     quantity=1,
+    air_shipping=False,
     user=None,
     idempotency_key="",
 ):
     """
-    Verify Razorpay signature and amount, then submit the paid Prepaid order to Qikink.
-    If Qikink transiently rejects after payment succeeds, persists the paid Order (PENDING)
-    so the customer's payment record is preserved cleanly.
+    Verify Razorpay signature and amount, then persist the paid Order into `pending_review`
+    WITHOUT automatically calling Qikink (manual admin review triggers Qikink later).
     """
     existing_payment = (
         Payment.objects.filter(razorpay_payment_id=razorpay_payment_id, status="paid")
@@ -924,9 +1007,7 @@ def verify_and_submit_prepaid_design_order(
         .first()
     )
     if existing_payment and existing_payment.order:
-        existing_fo = existing_payment.order.fulfillment_orders.filter(
-            status=FulfillmentOrder.Status.CREATED
-        ).first()
+        existing_fo = existing_payment.order.fulfillment_orders.order_by("-created_at").first()
         if existing_fo:
             return existing_fo
 
@@ -953,6 +1034,7 @@ def verify_and_submit_prepaid_design_order(
         size_id=size_id,
         quantity=quantity,
         gateway="Prepaid",
+        air_shipping=air_shipping,
         user=user,
     )
 
@@ -975,44 +1057,185 @@ def verify_and_submit_prepaid_design_order(
         "razorpay_signature": razorpay_signature,
     }
 
+    return submit_design_session_to_qikink(
+        design_session=design_session,
+        shipping_address=shipping_address,
+        address_id=address_id,
+        size_id=size_id,
+        quantity=quantity,
+        gateway="Prepaid",
+        air_shipping=air_shipping,
+        user=user,
+        idempotency_key=idempotency_key,
+        payment_record_kwargs=pay_kwargs,
+        auto_send_to_qikink=False,
+    )
+
+
+def mark_order_call_confirmed(order_id):
+    """Mark an order as verified by phone call prior to Qikink submission."""
+    with transaction.atomic():
+        order = Order.objects.select_for_update().get(pk=order_id)
+        if order.status == Order.Status.CANCELLED:
+            raise BadRequest("Cannot confirm a cancelled order.")
+        if order.status == Order.Status.SENT_TO_QIKINK:
+            raise BadRequest("Order has already been sent to Qikink.")
+        order.call_confirmed = True
+        if not order.call_confirmed_at:
+            order.call_confirmed_at = timezone.now()
+        if order.status in (Order.Status.PENDING_REVIEW, Order.Status.PENDING):
+            order.status = Order.Status.CONFIRMED_BY_CALL
+        order.save(update_fields=["call_confirmed", "call_confirmed_at", "status", "updated_at"])
+        return order
+
+
+def _build_qikink_payload_from_order(order):
+    """
+    Build or refresh a compliant Qikink POST /api/order/create payload from an Order
+    and its saved OrderItem design snapshots / existing FulfillmentOrder.
+    """
+    existing_fo = order.fulfillment_orders.order_by("-created_at").first()
+    if existing_fo and existing_fo.request_payload:
+        payload = dict(existing_fo.request_payload)
+        if existing_fo.status == FulfillmentOrder.Status.FAILED:
+            payload["order_number"] = format_qikink_order_number()
+        return payload, existing_fo
+
+    items = list(order.items.all())
+    custom_item = next((i for i in items if i.design_snapshot), items[0] if items else None)
+    if not custom_item or not custom_item.design_snapshot:
+        raise BadRequest(f"Order {order.order_number} has no custom design snapshot to send to Qikink.")
+
+    snap = custom_item.design_snapshot
+    addr = order.shipping_address or {}
+    parts = str(addr.get("full_name", "")).strip().split(None, 1)
+    clean_addr = normalize_shipping_address(
+        {
+            "first_name": parts[0] if parts else (order.user.first_name or "Customer"),
+            "last_name": parts[1] if len(parts) > 1 else (order.user.last_name or ""),
+            "address1": addr.get("address_line_1", ""),
+            "address2": addr.get("address_line_2", ""),
+            "phone": order.customer_phone or addr.get("phone", ""),
+            "email": order.user.email,
+            "city": addr.get("city", ""),
+            "zip": addr.get("pincode", ""),
+            "province": addr.get("state", ""),
+            "country_code": "IN",
+        }
+    )
+
+    designs = []
+    for p in snap.get("placements") or []:
+        designs.append(
+            {
+                "design_code": format_qikink_design_code(p.get("design_code")),
+                "width_inches": f"{float(p['width_inches']):.2f}",
+                "height_inches": f"{float(p['height_inches']):.2f}",
+                "placement_sku": p["placement"],
+                "design_link": p["design_link"],
+                "mockup_link": p["mockup_link"],
+            }
+        )
+
+    payment = getattr(order, "payment", None)
+    gateway = "COD" if (payment and payment.method == "cod") else snap.get("gateway", "Prepaid")
+    print_type_id = str(
+        (snap.get("pricing_breakdown") or {}).get("qikink_print_type_id") or DTF_PRINT_TYPE_ID
+    )
+
+    payload = {
+        "order_number": format_qikink_order_number(),
+        "qikink_shipping": "1",
+        "gateway": "COD" if gateway == "COD" else "Prepaid",
+        "total_order_value": f"{Decimal(str(order.total)):.2f}",
+        "line_items": [
+            {
+                "search_from_my_products": 0,
+                "print_type_id": print_type_id,
+                "quantity": str(custom_item.quantity),
+                "price": f"{Decimal(str(custom_item.price)):.2f}",
+                "sku": str(snap.get("sku") or "MRnHs-Bk-M")[:50],
+                "designs": designs,
+            }
+        ],
+        "shipping_address": clean_addr,
+    }
+    validate_qikink_order_payload(payload)
+    return payload, existing_fo
+
+
+def send_order_to_qikink(order_id):
+    """
+    Manual Admin Dispatch to Qikink with strict duplicate-submission lock:
+      1. Acquires row lock via select_for_update(), checks status != 'sent_to_qikink' / 'approved_sending' / 'cancelled'.
+      2. Sets status = 'approved_sending' immediately to prevent concurrent clicks.
+      3. Calls QikinkAdapter.create_order() outside DB transaction lock.
+      4. On success: transitions Order -> 'sent_to_qikink', stores qikink_order_id, qikink_response_json, sent_at.
+      5. On failure: transitions Order -> 'qikink_failed', stores qikink_error cleanly so Admin can retry.
+    """
+    with transaction.atomic():
+        order = Order.objects.select_for_update().get(pk=order_id)
+        if order.status == Order.Status.CANCELLED:
+            raise BadRequest("Cancelled orders cannot be sent to Qikink.")
+        if order.status == Order.Status.SENT_TO_QIKINK or order.qikink_order_id:
+            raise BadRequest(
+                f"Order {order.order_number} was already sent to Qikink (ID #{order.qikink_order_id})."
+            )
+        if order.status == Order.Status.APPROVED_SENDING:
+            raise BadRequest(f"Order {order.order_number} is already being dispatched to Qikink.")
+
+        already_created = order.fulfillment_orders.filter(
+            status=FulfillmentOrder.Status.CREATED
+        ).exclude(qikink_order_id="").first()
+        if already_created:
+            raise BadRequest(
+                f"Order {order.order_number} already has Qikink fulfillment #{already_created.qikink_order_id}."
+            )
+
+        payload, existing_fo = _build_qikink_payload_from_order(order)
+        order.status = Order.Status.APPROVED_SENDING
+        order.qikink_error = ""
+        order.save(update_fields=["status", "qikink_error", "updated_at"])
+
+    adapter = QikinkAdapter()
     try:
-        return submit_design_session_to_qikink(
-            design_session=design_session,
-            shipping_address=shipping_address,
-            address_id=address_id,
-            size_id=size_id,
-            quantity=quantity,
-            gateway="Prepaid",
-            user=user,
-            idempotency_key=idempotency_key,
-            payment_record_kwargs=pay_kwargs,
+        fulfillment_order = adapter.create_order(
+            payload=payload,
+            order=order,
+            design_session=existing_fo.design_session if existing_fo else None,
+            fulfillment_order=existing_fo,
         )
-    except BadRequest as exc:
+    except Exception as exc:
         with transaction.atomic():
-            failed_fo = (
-                FulfillmentOrder.objects.filter(
-                    design_session=design_session,
-                    status=FulfillmentOrder.Status.FAILED,
-                )
-                .order_by("-created_at")
-                .first()
-            )
-            pending_order = _persist_internal_design_order(
-                design_session=design_session,
-                ctx=ctx,
-                status_value=Order.Status.PENDING,
-                notes=(
-                    f"Online payment received (Razorpay {razorpay_payment_id}); "
-                    f"Qikink fulfillment retry needed: {exc}"
-                ),
-                fulfillment_order=failed_fo,
-                payment_record_kwargs=pay_kwargs,
-            )
-        order_ref = pending_order.order_number if pending_order else razorpay_payment_id
-        raise BadRequest(
-            f"Payment succeeded (Ref {razorpay_payment_id}) and order {order_ref} was recorded, "
-            f"but fulfillment submission failed: {exc}"
+            locked = Order.objects.select_for_update().get(pk=order_id)
+            locked.status = Order.Status.QIKINK_FAILED
+            locked.qikink_error = str(exc)
+            locked.save(update_fields=["status", "qikink_error", "updated_at"])
+        raise BadRequest(str(exc))
+
+    with transaction.atomic():
+        locked = Order.objects.select_for_update().get(pk=order_id)
+        locked.status = Order.Status.SENT_TO_QIKINK
+        locked.qikink_order_id = fulfillment_order.qikink_order_id
+        locked.qikink_response_json = fulfillment_order.response_payload
+        locked.qikink_error = ""
+        locked.sent_at = timezone.now()
+        if not locked.call_confirmed:
+            locked.call_confirmed = True
+            locked.call_confirmed_at = locked.call_confirmed_at or locked.sent_at
+        locked.save(
+            update_fields=[
+                "status",
+                "qikink_order_id",
+                "qikink_response_json",
+                "qikink_error",
+                "sent_at",
+                "call_confirmed",
+                "call_confirmed_at",
+                "updated_at",
+            ]
         )
+    return locked, fulfillment_order
 
 
 def serialize_tracking_info(fo, *, from_cache=True, tracking_mode="live", sync_reason="", sync_error=""):
@@ -1020,6 +1243,7 @@ def serialize_tracking_info(fo, *, from_cache=True, tracking_mode="live", sync_r
     if not fo:
         return None
     return {
+        "fulfillment_reference": fo.qikink_order_id or fo.qikink_order_number,
         "qikink_order_id": fo.qikink_order_id,
         "qikink_order_number": fo.qikink_order_number,
         "sku": fo.sku,
@@ -1152,8 +1376,12 @@ def sync_order_tracking(order, force_refresh=False):
         )
 
         if mapped_order_status and order.status != mapped_order_status:
-            order.status = mapped_order_status
-            order.save(update_fields=["status", "updated_at"])
+            if not (
+                order.status == Order.Status.SENT_TO_QIKINK
+                and mapped_order_status == Order.Status.CONFIRMED
+            ):
+                order.status = mapped_order_status
+                order.save(update_fields=["status", "updated_at"])
 
         if awb or courier:
             shipment_defaults = {

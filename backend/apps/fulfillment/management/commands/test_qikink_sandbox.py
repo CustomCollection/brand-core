@@ -94,6 +94,7 @@ class Command(BaseCommand):
             shipping_address=shipping_address,
             quantity=1,
             gateway="Prepaid",
+            auto_send_to_qikink=True,
         )
 
         self.stdout.write("\n=== SANITIZED QIKINK REQUEST PAYLOAD ===")

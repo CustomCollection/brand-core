@@ -136,6 +136,7 @@ class Command(BaseCommand):
                 quantity=1,
                 gateway="Prepaid",
                 user=user,
+                auto_send_to_qikink=True,
             )
             rows.append(
                 (

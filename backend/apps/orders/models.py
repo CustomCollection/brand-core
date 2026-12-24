@@ -8,6 +8,7 @@ ShippingConfig is a singleton model managed via Django Admin for
 configurable shipping charges without code changes.
 """
 
+from decimal import Decimal
 from django.conf import settings
 from django.db import models
 
@@ -64,6 +65,13 @@ class Order(TimeStampedModel):
     """
 
     class Status(models.TextChoices):
+        # Manual Order Review & Qikink Dispatch Workflow
+        PENDING_REVIEW = "pending_review", "Pending Review"
+        CONFIRMED_BY_CALL = "confirmed_by_call", "Confirmed by Call"
+        APPROVED_SENDING = "approved_sending", "Approved (Sending)"
+        SENT_TO_QIKINK = "sent_to_qikink", "Sent to Qikink"
+        QIKINK_FAILED = "qikink_failed", "Qikink Failed"
+        # Storefront & Post-Qikink Tracking Lifecycle
         PENDING = "pending", "Pending"
         CONFIRMED = "confirmed", "Confirmed"
         PRINTING = "printing", "Printing"
@@ -88,8 +96,23 @@ class Order(TimeStampedModel):
     status = models.CharField(
         max_length=24,
         choices=Status.choices,
-        default=Status.PENDING,
+        default=Status.PENDING_REVIEW,
         db_index=True,
+    )
+
+    # Customer verification & manual call review
+    customer_phone = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        help_text="Sanitized customer phone for one-click call confirmation.",
+    )
+    call_confirmed = models.BooleanField(default=False, db_index=True)
+    call_confirmed_at = models.DateTimeField(null=True, blank=True)
+    admin_notes = models.TextField(
+        blank=True,
+        default="",
+        help_text="Internal admin verification / cancellation / Qikink notes.",
     )
 
     # Shipping address snapshot (preserved even if user deletes the address later)
@@ -97,10 +120,33 @@ class Order(TimeStampedModel):
         help_text="Snapshot of the shipping address at time of order.",
     )
 
-    # Pricing
+    # Pricing & Financial Sanity Snapshot
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
     shipping_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     total = models.DecimalField(max_digits=10, decimal_places=2)
+    price_breakdown_json = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Exact Qikink cost + customer pricing breakdown snapshot at order time.",
+    )
+    actual_qikink_cost = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        help_text="Total cost payable to Qikink (blank + print + GST + shipping + COD fee).",
+    )
+    net_margin = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        help_text="Net margin retained (customer total - actual_qikink_cost).",
+    )
+
+    # Qikink Fulfillment Result (populated after manual admin 'Send to Qikink')
+    qikink_order_id = models.CharField(max_length=64, null=True, blank=True, db_index=True)
+    qikink_response_json = models.JSONField(null=True, blank=True)
+    qikink_error = models.TextField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     # Admin notes
     notes = models.TextField(

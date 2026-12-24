@@ -18,6 +18,8 @@ SECRET_KEY = config("DJANGO_SECRET_KEY")
 
 # Application definition
 DJANGO_APPS = [
+    "unfold",
+    "unfold.contrib.filters",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -48,6 +50,7 @@ LOCAL_APPS = [
     "apps.cms",
     # CustomCollection Design Engine
     "apps.catalog",
+    "apps.pricing",
     "apps.designer",
     "apps.ai_studio",
     "apps.fulfillment",
@@ -279,6 +282,7 @@ LOGGING = {
 # Frontend URL (used in email templates for verification/reset links)
 FRONTEND_URL = config("FRONTEND_URL", default="http://localhost:3000")
 BACKEND_URL = config("BACKEND_URL", default="http://localhost:8000")
+LOGIN_REDIRECT_URL = "/admin/"
 
 # Razorpay
 RAZORPAY_KEY_ID = config("RAZORPAY_KEY_ID", default="")
@@ -288,3 +292,129 @@ RAZORPAY_KEY_SECRET = config("RAZORPAY_KEY_SECRET", default="")
 QIKINK_CLIENT_ID = config("QIKINK_CLIENT_ID", default="")
 QIKINK_SANDBOX_SECRET = config("QIKINK_SANDBOX_SECRET", default="")
 QIKINK_BASE_URL = config("QIKINK_BASE_URL", default="https://sandbox.qikink.com").rstrip("/")
+
+# Django Unfold Admin Portal Configuration
+from django.templatetags.static import static
+from django.urls import reverse_lazy
+
+UNFOLD = {
+    "SITE_TITLE": "CustomCollection Admin",
+    "SITE_HEADER": "CustomCollection",
+    "SITE_SUBHEADER": "POD Operations & Qikink Review",
+    "SITE_SYMBOL": "apparel",
+    "SHOW_HISTORY": True,
+    "SHOW_VIEW_ON_SITE": True,
+    "DASHBOARD_CALLBACK": "apps.orders.dashboard.dashboard_callback",
+    "THEME": None,  # Allow Light / Dark switcher cleanly
+    "COLORS": {
+        "primary": {
+            "50": "250 247 240",
+            "100": "244 236 218",
+            "200": "232 214 176",
+            "300": "218 190 135",
+            "400": "201 169 110",
+            "500": "184 149 79",
+            "600": "154 120 55",
+            "700": "124 94 42",
+            "800": "98 74 35",
+            "900": "78 59 29",
+            "950": "45 33 14",
+        },
+    },
+    "SIDEBAR": {
+        "show_search": True,
+        "show_all_applications": True,
+        "navigation": [
+            {
+                "title": "Operations",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Dashboard",
+                        "icon": "dashboard",
+                        "link": reverse_lazy("admin:index"),
+                    },
+                    {
+                        "title": "Orders (Review Queue)",
+                        "icon": "shopping_bag",
+                        "link": reverse_lazy("admin:orders_order_changelist"),
+                        "badge": "apps.orders.dashboard.pending_review_badge",
+                    },
+                    {
+                        "title": "Qikink Fulfillment",
+                        "icon": "local_shipping",
+                        "link": reverse_lazy("admin:fulfillment_fulfillmentorder_changelist"),
+                    },
+                    {
+                        "title": "Refunds",
+                        "icon": "currency_rupee",
+                        "link": reverse_lazy("admin:payments_refund_changelist"),
+                    },
+                    {
+                        "title": "Payments",
+                        "icon": "payments",
+                        "link": reverse_lazy("admin:payments_payment_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Qikink Pricing & Catalog",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Categories & Margins",
+                        "icon": "checkroom",
+                        "link": reverse_lazy("admin:catalog_category_changelist"),
+                    },
+                    {
+                        "title": "Print Methods",
+                        "icon": "print",
+                        "link": reverse_lazy("admin:catalog_printingmethod_changelist"),
+                    },
+                    {
+                        "title": "Shipping & COD Fees",
+                        "icon": "tune",
+                        "link": reverse_lazy("admin:pricing_sitepricingconfig_changelist"),
+                    },
+                    {
+                        "title": "Placement Zones",
+                        "icon": "crop_free",
+                        "link": reverse_lazy("admin:catalog_categoryplacementconfig_changelist"),
+                    },
+                    {
+                        "title": "Qikink SKU Mappings",
+                        "icon": "qr_code_2",
+                        "link": reverse_lazy("admin:catalog_providerproductmapping_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Design & AI Studio",
+                "separator": True,
+                "collapsible": True,
+                "items": [
+                    {
+                        "title": "Saved Designs",
+                        "icon": "brush",
+                        "link": reverse_lazy("admin:designer_designsession_changelist"),
+                    },
+                    {
+                        "title": "AI Conversations",
+                        "icon": "auto_awesome",
+                        "link": reverse_lazy("admin:ai_studio_aiconversation_changelist"),
+                    },
+                    {
+                        "title": "AI Token Accounts",
+                        "icon": "toll",
+                        "link": reverse_lazy("admin:ai_studio_usertokenaccount_changelist"),
+                    },
+                    {
+                        "title": "Token Packages",
+                        "icon": "package_2",
+                        "link": reverse_lazy("admin:ai_studio_tokenpackage_changelist"),
+                    },
+                ],
+            },
+        ],
+    },
+}

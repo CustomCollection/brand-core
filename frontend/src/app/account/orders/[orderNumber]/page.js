@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiPost } from '@/lib/api';
 import { ENDPOINTS } from '@/lib/endpoints';
-import { formatPrice, formatDate } from '@/lib/utils';
+import { formatPrice, formatExactPrice, formatDate } from '@/lib/utils';
 import Badge from '@/components/ui/Badge';
 import Spinner from '@/components/ui/Spinner';
 import { useToast } from '@/components/ui/Toast';
@@ -141,11 +141,32 @@ export default function OrderDetailPage({ params }) {
     );
   }
 
-  const statusConfig = ORDER_STATUSES[order.status] || { label: order.status, color: 'default' };
-  const currentStepIndex = ORDER_STATUS_STEPS.indexOf(order.status);
-  const canCancel = ['pending', 'confirmed'].includes(order.status);
-  const isPrintedOrLater = ['printing', 'packed', 'shipped', 'delivered'].includes(order.status);
+  const statusConfig = ORDER_STATUSES[order.status] || {
+    label: 'Processing Order',
+    color: 'default',
+    description: 'Being reviewed by our team',
+    stepIndex: 0,
+  };
+  const currentStepIndex =
+    typeof statusConfig.stepIndex === 'number'
+      ? statusConfig.stepIndex
+      : ORDER_STATUS_STEPS.findIndex((s) => s.key === order.status);
+  const canCancel = ['pending', 'confirmed', 'pending_review', 'confirmed_by_call', 'qikink_failed'].includes(order.status);
+  const isPrintedOrLater = ['approved_sending', 'sent_to_qikink', 'printing', 'packed', 'shipped', 'out_for_delivery', 'delivered'].includes(order.status);
   const isCancelled = order.status === 'cancelled';
+
+  // Itemized customer-safe breakdown from backend (sums strictly to order.total)
+  const pb = order.price_breakdown || {};
+  const pbQty = Number(pb.quantity || 1);
+  const pbBaseUnit = Number(pb.base_display_price ?? order.subtotal ?? 0);
+  const pbBaseTotal = Number(pb.base_garment_total ?? order.subtotal ?? 0);
+  const pbPrintTotal = Number(pb.print_total ?? 0);
+  const pbPlacements = Array.isArray(pb.placements_breakdown) ? pb.placements_breakdown : [];
+  const pbGstAmount = Number(pb.gst_amount ?? 0);
+  const pbGstPercent = pb.gst_percent ? Number(pb.gst_percent) : 5;
+  const pbShippingCost = Number(pb.shipping_cost ?? order.shipping_cost ?? 0);
+  const pbCodFee = Number(pb.cod_fee ?? 0);
+  const pbTotal = Number(pb.total ?? order.total ?? 0);
 
   return (
     <div className='space-y-6 sm:space-y-8'>
@@ -226,7 +247,7 @@ export default function OrderDetailPage({ params }) {
       {/* Status timeline (Responsive with horizontal scrolling on mobile) */}
       {!['cancelled', 'returned'].includes(order.status) && (
         <div className='border border-border p-4 sm:p-6'>
-          <div className='flex flex-wrap items-center justify-between gap-2 mb-6'>
+          <div className='flex flex-wrap items-center justify-between gap-2 mb-2'>
             <h2 className='text-xs font-semibold uppercase tracking-widest text-text-primary'>Order Status</h2>
             {order.fulfillment_tracking && (
               <span className='inline-flex items-center gap-1.5 text-[11px] text-text-muted'>
@@ -235,7 +256,10 @@ export default function OrderDetailPage({ params }) {
               </span>
             )}
           </div>
-          <div className='overflow-x-auto pb-2 sm:pb-0 -mx-1 px-1'>
+          {statusConfig.description && (
+            <p className='text-xs text-text-secondary mb-3'>{statusConfig.description}</p>
+          )}
+          <div className='overflow-x-auto pt-3 pb-2 sm:pb-1 -mx-1 px-1'>
             <div className='min-w-[580px] sm:min-w-0 relative grid grid-cols-7'>
               {/* Center-to-center progress track */}
               <div className='absolute top-4 left-[7.14%] right-[7.14%] h-0.5 bg-border rounded-full overflow-hidden'>
@@ -251,12 +275,14 @@ export default function OrderDetailPage({ params }) {
               </div>
 
               {ORDER_STATUS_STEPS.map((step, idx) => {
-                const Icon = STEP_ICONS[step] || Clock;
+                const stepKey = typeof step === 'string' ? step : step.key;
+                const stepLabel = typeof step === 'string' ? ORDER_STATUSES[step]?.label || step : step.label;
+                const Icon = STEP_ICONS[stepKey] || STEP_ICONS[order.status] || Clock;
                 const isCompleted = idx < currentStepIndex;
                 const isActive = idx === currentStepIndex;
                 const done = idx <= currentStepIndex;
                 return (
-                  <div key={step} className='relative flex flex-col items-center gap-2.5 z-10 px-1'>
+                  <div key={stepKey} className='relative flex flex-col items-center gap-2.5 z-10 px-1'>
                     <div
                       className={cn(
                         'h-8 w-8 rounded-full border-2 flex items-center justify-center transition-all duration-300',
@@ -286,7 +312,7 @@ export default function OrderDetailPage({ params }) {
                             : 'font-medium text-text-muted'
                       )}
                     >
-                      {ORDER_STATUSES[step]?.label || step}
+                      {isActive ? statusConfig.label : stepLabel}
                     </span>
                   </div>
                 );
@@ -347,19 +373,53 @@ export default function OrderDetailPage({ params }) {
             );
           })}
 
-          {/* Totals */}
-          <div className='border-t border-border pt-4 space-y-1.5'>
-            <div className='flex justify-between text-sm text-text-secondary'>
-              <span>Subtotal</span><span>{formatPrice(order.subtotal)}</span>
+          {/* Totals (Full Exact Price Breakdown) */}
+          <div className='border-t border-border pt-4 space-y-1.5 text-sm'>
+            <div className='flex justify-between text-text-secondary'>
+              <span>
+                Base Garment ({pbQty} × {formatExactPrice(pbBaseUnit)})
+              </span>
+              <span className='text-text-primary font-medium'>{formatExactPrice(pbBaseTotal)}</span>
             </div>
-            <div className='flex justify-between text-sm text-text-secondary'>
-              <span>Shipping</span>
-              <span className={parseFloat(order.shipping_cost) === 0 ? 'text-success' : ''}>
-                {parseFloat(order.shipping_cost) === 0 ? 'Free' : formatPrice(order.shipping_cost)}
+
+            {(pbPrintTotal > 0 || pbPlacements.length > 0) && (
+              <div className='flex justify-between text-text-secondary gap-3'>
+                <span className='truncate'>
+                  Custom Print(s)
+                  {pbPlacements.length > 0 && (
+                    <span className='text-xs text-text-muted ml-1'>
+                      ({pbPlacements.map((p) => `${p.zone_label} ${p.width_in}"×${p.height_in}"`).join(', ')})
+                    </span>
+                  )}
+                </span>
+                <span className='text-text-primary font-medium shrink-0'>{formatExactPrice(pbPrintTotal)}</span>
+              </div>
+            )}
+
+            {pbGstAmount > 0 && (
+              <div className='flex justify-between text-text-secondary'>
+                <span>GST ({pbGstPercent}%)</span>
+                <span className='text-text-primary font-medium'>{formatExactPrice(pbGstAmount)}</span>
+              </div>
+            )}
+
+            <div className='flex justify-between text-text-secondary'>
+              <span>Shipping ({pb.shipping_method || 'Standard'})</span>
+              <span className={pbShippingCost === 0 ? 'text-success font-medium' : 'text-text-primary font-medium'}>
+                {pbShippingCost === 0 ? 'Free' : formatExactPrice(pbShippingCost)}
               </span>
             </div>
-            <div className='flex justify-between font-semibold text-text-primary border-t border-border pt-1.5'>
-              <span>Total</span><span>{formatPrice(order.total)}</span>
+
+            {pbCodFee > 0 && (
+              <div className='flex justify-between text-amber-800'>
+                <span>COD Handling Fee</span>
+                <span className='font-medium'>+{formatExactPrice(pbCodFee)}</span>
+              </div>
+            )}
+
+            <div className='flex justify-between font-semibold text-base text-text-primary border-t border-border pt-2 mt-1'>
+              <span>Total</span>
+              <span data-testid='order-detail-total'>{formatExactPrice(pbTotal)}</span>
             </div>
           </div>
         </div>
@@ -381,29 +441,27 @@ export default function OrderDetailPage({ params }) {
             </div>
           )}
 
-          {/* Fulfillment / Shipment tracking */}
+          {/* Fulfillment / Shipment tracking (Customer-Safe CustomCollection Branding) */}
           {(order.fulfillment_tracking || order.shipment) && (
             <div className='border border-border p-6 space-y-3'>
               <h2 className='text-xs font-semibold uppercase tracking-widest text-text-primary flex items-center gap-2'>
                 <Truck size={12} className='text-accent' /> Shipment &amp; Print Tracking
               </h2>
               <div className='text-sm text-text-secondary space-y-1.5'>
-                {order.fulfillment_tracking?.qikink_order_id && (
+                {order.fulfillment_tracking?.fulfillment_reference && (
                   <p>
-                    Fulfillment ID:{' '}
+                    Production Reference:{' '}
                     <span className='text-text-primary font-mono font-medium'>
-                      #{order.fulfillment_tracking.qikink_order_id}
+                      #{order.fulfillment_tracking.fulfillment_reference}
                     </span>
                   </p>
                 )}
-                {order.fulfillment_tracking?.raw_qikink_status && (
-                  <p>
-                    Provider Stage:{' '}
-                    <span className='text-text-primary font-medium'>
-                      {order.fulfillment_tracking.raw_qikink_status}
-                    </span>
-                  </p>
-                )}
+                <p>
+                  Production Stage:{' '}
+                  <span className='text-text-primary font-medium'>
+                    {statusConfig.label}
+                  </span>
+                </p>
                 {(order.fulfillment_tracking?.courier_name || order.shipment?.courier) && (
                   <p>
                     Courier:{' '}
@@ -435,9 +493,9 @@ export default function OrderDetailPage({ params }) {
                   </a>
                 )}
 
-                {order.fulfillment_tracking?.tracking_mode === 'sandbox' && (
+                {!order.fulfillment_tracking?.awb_number && !order.shipment?.tracking_number && (
                   <p className='text-xs text-text-muted pt-1'>
-                    Sandbox mode: Live courier tracking telemetry syncs automatically once switched to Qikink Live.
+                    Live courier tracking details will update automatically once your order is dispatched from our studio.
                   </p>
                 )}
               </div>

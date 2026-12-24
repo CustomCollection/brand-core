@@ -85,6 +85,8 @@ def create_order(user, address_id, payment_method):
     # Create order
     order = Order.objects.create(
         user=user,
+        status=Order.Status.PENDING_REVIEW,
+        customer_phone=address.phone or "",
         shipping_address=address_snapshot,
         subtotal=subtotal,
         shipping_cost=shipping_cost,
@@ -156,12 +158,15 @@ def cancel_order(user, order_number, reason=None, upi_id=None):
         raise BadRequest("Order not found.")
 
     if order.status in [
+        Order.Status.APPROVED_SENDING,
+        Order.Status.SENT_TO_QIKINK,
         Order.Status.PRINTING,
         Order.Status.PACKED,
         Order.Status.SHIPPED,
+        Order.Status.OUT_FOR_DELIVERY,
         Order.Status.DELIVERED,
     ]:
-        raise BadRequest("Your order has already been printed and cannot be cancelled.")
+        raise BadRequest("Your order has already been sent for printing and cannot be cancelled.")
 
     if order.status == Order.Status.CANCELLED:
         raise BadRequest("This order has already been cancelled.")

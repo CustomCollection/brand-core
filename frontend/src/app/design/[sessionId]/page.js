@@ -18,8 +18,8 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { apiGet, apiPost } from '@/lib/api';
 import { ENDPOINTS } from '@/lib/endpoints';
-import { FREE_SHIPPING_THRESHOLD, SHIPPING_CHARGE } from '@/lib/constants';
-import { formatPrice } from '@/lib/utils';
+import { DESIGN_ENDPOINTS } from '@/lib/designEndpoints';
+import { formatExactPrice } from '@/lib/utils';
 import useDesignSession from '@/hooks/useDesignSession';
 import PlacementSidebar from '@/components/design/editor/PlacementSidebar';
 import FabricCanvas from '@/components/design/editor/FabricCanvas';
@@ -67,6 +67,13 @@ export default function DesignEditorSessionPage({ params }) {
 
   const [quantity, setQuantity] = useState(1);
   const [gateway, setGateway] = useState('Prepaid');
+  const [airShipping, setAirShipping] = useState(false);
+
+  // Live dynamic pricing state (Design Studio + Checkout Modal)
+  const [studioPricing, setStudioPricing] = useState(null);
+  const [isStudioPricingLoading, setIsStudioPricingLoading] = useState(false);
+  const [checkoutPricing, setCheckoutPricing] = useState(null);
+  const [isCheckoutPricingLoading, setIsCheckoutPricingLoading] = useState(false);
 
   // Strict Auth Gate without redirect flash on refresh
   useEffect(() => {
@@ -138,6 +145,108 @@ export default function DesignEditorSessionPage({ params }) {
       });
     }
   }, [category?.placements]);
+
+  // Live debounced studio pricing whenever category, printing method, or placements change
+  const studioPricingDepsKey = JSON.stringify(
+    Object.entries(placementsState).map(([code, p]) => [
+      code,
+      Boolean(p?.hasArtwork),
+      Number((p?.widthInches || 0).toFixed(2)),
+      Number((p?.heightInches || 0).toFixed(2)),
+    ])
+  );
+
+  useEffect(() => {
+    if (!category?.id) return;
+    let cancelled = false;
+    const activePlacementsPayload = Object.entries(placementsState)
+      .filter(([, p]) => p?.hasArtwork)
+      .map(([code, p]) => ({
+        zone: code,
+        width_in: Number(p.widthInches || 0),
+        height_in: Number(p.heightInches || 0),
+      }));
+
+    setIsStudioPricingLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiPost(DESIGN_ENDPOINTS.PRICING.CALCULATE, {
+          category_id: category.id,
+          print_method_id: selectedPrintingMethod?.id || null,
+          placements: activePlacementsPayload,
+          is_cod: false,
+          air_shipping: false,
+          quantity: 1,
+        });
+        if (!cancelled) {
+          setStudioPricing(res);
+        }
+      } catch {
+        // Keep previous estimate if transient network blip
+      } finally {
+        if (!cancelled) setIsStudioPricingLoading(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [category?.id, selectedPrintingMethod?.id, studioPricingDepsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Live checkout pricing inside Checkout Modal
+  useEffect(() => {
+    if (!isOrderModalOpen || !category?.id) return;
+    let cancelled = false;
+    const modalPlacements =
+      exportedPlacements.length > 0
+        ? exportedPlacements.map((exp) => ({
+            zone: exp.placement,
+            width_in: Number(exp.width_inches || 0),
+            height_in: Number(exp.height_inches || 0),
+          }))
+        : Object.entries(placementsState)
+            .filter(([, p]) => p?.hasArtwork)
+            .map(([code, p]) => ({
+              zone: code,
+              width_in: Number(p.widthInches || 0),
+              height_in: Number(p.heightInches || 0),
+            }));
+
+    setIsCheckoutPricingLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiPost(DESIGN_ENDPOINTS.PRICING.CALCULATE, {
+          category_id: category.id,
+          print_method_id: selectedPrintingMethod?.id || null,
+          placements: modalPlacements,
+          is_cod: gateway === 'COD',
+          air_shipping: Boolean(airShipping),
+          quantity: Number(quantity) || 1,
+        });
+        if (!cancelled) {
+          setCheckoutPricing(res);
+        }
+      } catch {
+        // Preserve previous modal breakdown on error
+      } finally {
+        if (!cancelled) setIsCheckoutPricingLoading(false);
+      }
+    }, 100);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    isOrderModalOpen,
+    category?.id,
+    selectedPrintingMethod?.id,
+    exportedPlacements,
+    gateway,
+    airShipping,
+    quantity,
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch user's saved addresses when opening checkout
   const fetchUserAddresses = async () => {
@@ -312,6 +421,7 @@ export default function DesignEditorSessionPage({ params }) {
       address_id: addrId,
       size_id: selectedSize?.id || null,
       quantity: Number(quantity) || 1,
+      air_shipping: Boolean(airShipping),
       idempotency_key: idempotencyKey,
     };
 
@@ -373,7 +483,7 @@ export default function DesignEditorSessionPage({ params }) {
               setIsSubmittingOrder(false);
             },
           },
-          theme: { color: '#f97316' },
+          theme: { color: '#C9A96E' },
         });
         rzp.open();
       } catch (err) {
@@ -402,10 +512,20 @@ export default function DesignEditorSessionPage({ params }) {
     }
   };
 
-  const unitPrice = Number(category?.base_price || 0);
-  const subtotal = unitPrice * (Number(quantity) || 1);
-  const shippingCost = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_CHARGE;
-  const orderTotal = subtotal + shippingCost;
+  const activePricing = checkoutPricing || studioPricing;
+  const qtyNum = Number(quantity) || 1;
+  const baseUnitDisplay = Number(
+    activePricing?.base_display_price ?? category?.display_base_price ?? category?.base_price ?? 0
+  );
+  const baseGarmentTotal = baseUnitDisplay * qtyNum;
+  const printTotal = Number(activePricing?.print_total ?? 0) * qtyNum;
+  const gstPercent = activePricing?.gst_percent ? Number(activePricing.gst_percent) : 5;
+  const gstAmount = Number(checkoutPricing?.gst_amount ?? Number(studioPricing?.gst_amount ?? 0) * qtyNum);
+  const shippingCost = Number(checkoutPricing?.shipping_cost ?? (airShipping ? 63.7 : 50.0));
+  const codFee = gateway === 'COD' ? Number(checkoutPricing?.cod_fee ?? 40.12) : 0;
+  const orderTotal = Number(
+    checkoutPricing?.total_price ?? (baseGarmentTotal + printTotal + gstAmount + shippingCost + codFee)
+  );
 
   if (authLoading || !user || isLoading) {
     return (
@@ -523,6 +643,8 @@ export default function DesignEditorSessionPage({ params }) {
             onSelectPrintingMethod={setSelectedPrintingMethod}
             metrics={activeMetrics}
             activePlacement={activePlacement}
+            pricing={studioPricing}
+            isPricingLoading={isStudioPricingLoading}
             onAddArtwork={handleAddArtwork}
             onOpenAIDrawer={() => setIsAIDrawerOpen(true)}
             onSave={handleSaveDesign}
@@ -605,8 +727,8 @@ export default function DesignEditorSessionPage({ params }) {
             )}
 
             <form onSubmit={handleConfirmUnifiedOrder} className="space-y-5">
-              {/* Size, Quantity & Payment */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              {/* Size & Quantity */}
+              <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
                   <label className="block font-semibold uppercase tracking-wider text-[11px] text-text-secondary mb-1">
                     Size
@@ -642,22 +764,92 @@ export default function DesignEditorSessionPage({ params }) {
                     className="w-full px-3 py-2 rounded-lg border border-border bg-background text-text-primary"
                   />
                 </div>
+              </div>
 
-                <div>
-                  <label className="block font-semibold uppercase tracking-wider text-[11px] text-text-secondary mb-1">
-                    Payment Method
-                  </label>
-                  <div className="relative">
-                    <CreditCard className="w-3.5 h-3.5 text-text-muted absolute left-3 top-2.5 pointer-events-none" />
-                    <select
-                      value={gateway}
-                      onChange={(e) => setGateway(e.target.value)}
-                      className="w-full pl-8 pr-3 py-2 rounded-lg border border-border bg-background text-text-primary"
-                    >
-                      <option value="Prepaid">Prepaid (Razorpay UPI / Cards)</option>
-                      <option value="COD">Cash on Delivery (COD)</option>
-                    </select>
-                  </div>
+              {/* Payment Method Cards */}
+              <div className="space-y-2 text-xs">
+                <label className="block font-semibold uppercase tracking-wider text-[11px] text-text-secondary">
+                  Payment Method
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setGateway('Prepaid')}
+                    className={`p-3 rounded-lg border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                      gateway === 'Prepaid'
+                        ? 'border-accent bg-secondary/60 ring-1 ring-accent/30'
+                        : 'border-border bg-background hover:border-accent/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CreditCard className="w-4 h-4 text-accent-dark shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-text-primary truncate">Prepaid (UPI / Cards)</div>
+                        <div className="text-[10px] text-text-muted">Instant verification</div>
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-success-light text-success">
+                      No extra fee
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setGateway('COD')}
+                    className={`p-3 rounded-lg border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                      gateway === 'COD'
+                        ? 'border-accent bg-secondary/60 ring-1 ring-accent/30'
+                        : 'border-border bg-background hover:border-accent/50'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-text-primary truncate">Cash on Delivery (COD)</div>
+                      <div className="text-[10px] text-text-muted">Pay when delivered</div>
+                    </div>
+                    <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                      +₹40
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Shipping Method Toggle */}
+              <div className="space-y-2 text-xs">
+                <label className="block font-semibold uppercase tracking-wider text-[11px] text-text-secondary">
+                  Shipping Method
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAirShipping(false)}
+                    className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer flex items-center justify-between ${
+                      !airShipping
+                        ? 'border-accent bg-secondary/60 ring-1 ring-accent/30'
+                        : 'border-border bg-background hover:border-accent/50'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-semibold text-text-primary">Standard (Surface)</div>
+                      <div className="text-[10px] text-text-muted">5–7 business days</div>
+                    </div>
+                    <span className="font-semibold text-text-primary">₹50</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAirShipping(true)}
+                    className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer flex items-center justify-between ${
+                      airShipping
+                        ? 'border-accent bg-secondary/60 ring-1 ring-accent/30'
+                        : 'border-border bg-background hover:border-accent/50'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-semibold text-text-primary">Express (Air)</div>
+                      <div className="text-[10px] text-text-muted">2–4 business days</div>
+                    </div>
+                    <span className="font-semibold text-text-primary">₹63.70</span>
+                  </button>
                 </div>
               </div>
 
@@ -808,23 +1000,52 @@ export default function DesignEditorSessionPage({ params }) {
                 )}
               </div>
 
-              {/* Price Summary */}
-              <div className="rounded-lg bg-surface border border-border p-4 space-y-1.5 text-xs">
+              {/* Exact Price Breakdown */}
+              <div
+                className={`rounded-lg bg-surface border border-border p-4 space-y-1.5 text-xs transition-opacity ${
+                  isCheckoutPricingLoading ? 'opacity-70 animate-pulse' : ''
+                }`}
+              >
                 <div className="flex justify-between text-text-secondary">
                   <span>
-                    Subtotal ({quantity} × {formatPrice(unitPrice)})
+                    Base Garment ({qtyNum} × {formatExactPrice(baseUnitDisplay)})
                   </span>
-                  <span>{formatPrice(subtotal)}</span>
+                  <span className="font-medium text-text-primary">{formatExactPrice(baseGarmentTotal)}</span>
+                </div>
+                <div className="flex justify-between text-text-secondary gap-3">
+                  <span className="truncate">
+                    Custom Print Charges
+                    {(activePricing?.placements_breakdown || []).length > 0 && (
+                      <span className="text-[11px] text-text-muted ml-1">
+                        (
+                        {(activePricing.placements_breakdown || [])
+                          .map((p) =>
+                            `${String(p.zone || '').replace(/_/g, ' ')} ${Number(p.width_in || 0).toFixed(2)}"×${Number(p.height_in || 0).toFixed(2)}"`
+                          )
+                          .join(', ')}
+                        )
+                      </span>
+                    )}
+                  </span>
+                  <span className="font-medium text-text-primary shrink-0">{formatExactPrice(printTotal)}</span>
                 </div>
                 <div className="flex justify-between text-text-secondary">
-                  <span>Shipping</span>
-                  <span className={shippingCost === 0 ? 'text-success font-semibold' : ''}>
-                    {shippingCost === 0 ? 'Free' : formatPrice(shippingCost)}
-                  </span>
+                  <span>GST ({gstPercent}%)</span>
+                  <span className="font-medium text-text-primary">{formatExactPrice(gstAmount)}</span>
                 </div>
+                <div className="flex justify-between text-text-secondary">
+                  <span>Shipping ({airShipping ? 'Express Air' : 'Standard Surface'})</span>
+                  <span className="font-medium text-text-primary">{formatExactPrice(shippingCost)}</span>
+                </div>
+                {gateway === 'COD' && (
+                  <div className="flex justify-between text-amber-800 font-medium">
+                    <span>COD Handling Fee</span>
+                    <span>+{formatExactPrice(codFee)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between font-semibold text-sm text-text-primary border-t border-border pt-2">
                   <span>Total</span>
-                  <span>{formatPrice(orderTotal)}</span>
+                  <span data-testid="checkout-modal-total">{formatExactPrice(orderTotal)}</span>
                 </div>
               </div>
 
@@ -852,8 +1073,8 @@ export default function DesignEditorSessionPage({ params }) {
                         ? 'Processing Payment...'
                         : 'Placing Order...'
                       : gateway === 'Prepaid'
-                        ? `Pay ${formatPrice(orderTotal)} & Place Order`
-                        : 'Confirm & Place Order (COD)'}
+                        ? `Pay ${formatExactPrice(orderTotal)} & Place Order`
+                        : `Confirm & Place Order (COD · ${formatExactPrice(orderTotal)})`}
                   </span>
                 </button>
               </div>

@@ -19,6 +19,23 @@ export function formatPrice(value) {
 }
 
 /**
+ * Format a price preserving exact 2 decimal places when fractional (e.g. ₹63.70, ₹40.12),
+ * while rendering whole integers cleanly without trailing .00 (e.g. ₹425).
+ */
+export function formatExactPrice(value) {
+  const num = typeof value === 'string' ? parseFloat(value) : Number(value);
+  if (!Number.isFinite(num)) return '₹0';
+  const rounded = Math.round(num * 100) / 100;
+  const hasDecimals = Math.abs(rounded - Math.round(rounded)) > 0.001;
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: hasDecimals ? 2 : 0,
+  }).format(rounded);
+}
+
+/**
  * Format a date string to a human-readable format.
  * @param {string} dateString
  * @returns {string} e.g. "July 22, 2026"

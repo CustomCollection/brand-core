@@ -24,6 +24,7 @@ class SubmitDesignOrderSerializer(serializers.Serializer):
     size_id = serializers.IntegerField(required=False, allow_null=True)
     quantity = serializers.IntegerField(min_value=1, max_value=100, default=1)
     gateway = serializers.ChoiceField(choices=["Prepaid", "COD"], default="Prepaid")
+    air_shipping = serializers.BooleanField(required=False, default=False)
     idempotency_key = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
     shipping_address = ShippingAddressInputSerializer(required=False, allow_null=True)
 

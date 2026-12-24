@@ -1,0 +1,184 @@
+{% extends 'admin/base.html' %}
+{% load i18n unfold %}
+
+{% block breadcrumbs %}{% endblock %}
+
+{% block title %}
+    {% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}
+{% endblock %}
+
+{% block branding %}
+    {% include "unfold/helpers/site_branding.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-6">
+    <!-- Top Quick Filters Banner -->
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-base-900 border border-base-200 dark:border-base-800 rounded-default p-4 shadow-xs">
+        <div>
+            <h1 class="text-lg font-semibold text-base-900 dark:text-white tracking-tight">
+                CustomCollection POD Operations Center
+            </h1>
+            <p class="text-xs text-base-500 dark:text-base-400 mt-0.5">
+                Verify customer calls &amp; 300 DPI artwork before dispatching orders to Qikink.
+            </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ links.pending_review }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-default text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 transition">
+                <span>Pending Review ({{ kpi.pending_review_count }})</span>
+            </a>
+            {% if kpi.failed_qikink_count > 0 %}
+            <a href="{{ links.qikink_failed }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-default text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition">
+                <span>Qikink Failed ({{ kpi.failed_qikink_count }})</span>
+            </a>
+            {% endif %}
+            <a href="{{ links.categories }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-default text-xs font-medium border border-base-300 dark:border-base-700 text-base-700 dark:text-base-200 hover:bg-base-50 dark:hover:bg-base-800 transition">
+                <span>Category Margins</span>
+            </a>
+            <a href="{{ links.pricing_config }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-default text-xs font-medium border border-base-300 dark:border-base-700 text-base-700 dark:text-base-200 hover:bg-base-50 dark:hover:bg-base-800 transition">
+                <span>Shipping &amp; COD Fees</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- Primary KPI Grid -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+        <a href="{{ links.pending_review }}" class="block bg-white dark:bg-base-900 border border-amber-200 dark:border-amber-900/60 rounded-default p-4 shadow-xs hover:border-amber-400 transition">
+            <div class="text-xs font-medium uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                Pending Review
+            </div>
+            <div class="mt-2 text-2xl font-bold text-base-900 dark:text-white">
+                {{ kpi.pending_review_count }}
+            </div>
+            <div class="mt-1 text-xs text-base-500 dark:text-base-400">
+                + {{ kpi.confirmed_by_call_count }} confirmed by call
+            </div>
+        </a>
+
+        <a href="{{ links.sent_to_qikink }}" class="block bg-white dark:bg-base-900 border border-base-200 dark:border-base-800 rounded-default p-4 shadow-xs hover:border-primary-400 transition">
+            <div class="text-xs font-medium uppercase tracking-wider text-base-500 dark:text-base-400">
+                Sent to Qikink Today
+            </div>
+            <div class="mt-2 text-2xl font-bold text-base-900 dark:text-white">
+                {{ kpi.sent_today_count }}
+            </div>
+            <div class="mt-1 text-xs text-emerald-600 dark:text-emerald-400">
+                Zero-loss verified dispatch
+            </div>
+        </a>
+
+        <div class="bg-white dark:bg-base-900 border border-base-200 dark:border-base-800 rounded-default p-4 shadow-xs">
+            <div class="text-xs font-medium uppercase tracking-wider text-base-500 dark:text-base-400">
+                Total Revenue
+            </div>
+            <div class="mt-2 text-2xl font-bold text-base-900 dark:text-white">
+                ₹{{ kpi.total_revenue }}
+            </div>
+            <div class="mt-1 text-xs text-base-500 dark:text-base-400">
+                Qikink Cost: ₹{{ kpi.total_qikink_cost }}
+            </div>
+        </div>
+
+        <div class="bg-white dark:bg-base-900 border border-emerald-200 dark:border-emerald-900/60 rounded-default p-4 shadow-xs">
+            <div class="text-xs font-medium uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                Estimated Net Profit
+            </div>
+            <div class="mt-2 text-2xl font-bold text-emerald-700 dark:text-emerald-300">
+                ₹{{ kpi.estimated_net_profit }}
+            </div>
+            <div class="mt-1 text-xs text-base-500 dark:text-base-400">
+                Margin + Safety Buffer retained
+            </div>
+        </div>
+
+        <div class="bg-white dark:bg-base-900 border border-base-200 dark:border-base-800 rounded-default p-4 shadow-xs">
+            <div class="text-xs font-medium uppercase tracking-wider text-base-500 dark:text-base-400">
+                COD vs. Prepaid Split
+            </div>
+            <div class="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                <span class="text-lg font-bold text-emerald-600 dark:text-emerald-400">{{ kpi.prepaid_pct }}%</span>
+                <span class="text-[11px] text-base-400">Prepaid</span>
+                <span class="text-base-300">/</span>
+                <span class="text-lg font-bold text-amber-600 dark:text-amber-400">{{ kpi.cod_pct }}%</span>
+                <span class="text-[11px] text-base-400">COD</span>
+            </div>
+            <div class="mt-2 h-2 w-full bg-base-100 dark:bg-base-800 rounded-full overflow-hidden flex">
+                <div style="width: {{ kpi.prepaid_pct }}%" class="bg-emerald-500 h-full"></div>
+                <div style="width: {{ kpi.cod_pct }}%" class="bg-amber-500 h-full"></div>
+            </div>
+            <div class="mt-1 text-[11px] text-base-500 dark:text-base-400">
+                {{ kpi.prepaid_count }} Prepaid • {{ kpi.cod_count }} COD
+            </div>
+        </div>
+    </div>
+
+    <!-- Orders Awaiting Review Queue Table -->
+    <div class="bg-white dark:bg-base-900 border border-base-200 dark:border-base-800 rounded-default shadow-xs overflow-hidden">
+        <div class="flex items-center justify-between px-4 py-3 border-b border-base-200 dark:border-base-800">
+            <h2 class="text-sm font-semibold text-base-900 dark:text-white">
+                Manual Review Queue (Latest Orders Needing Attention)
+            </h2>
+            <a href="{{ links.all_orders }}" class="text-xs font-medium text-primary-600 dark:text-primary-400 hover:underline">
+                View All Orders →
+            </a>
+        </div>
+        {% if review_queue %}
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+                <thead class="bg-base-50 dark:bg-base-800/50 text-base-500 dark:text-base-400 uppercase tracking-wider">
+                    <tr>
+                        <th class="px-4 py-2.5">Order #</th>
+                        <th class="px-4 py-2.5">Customer &amp; Phone</th>
+                        <th class="px-4 py-2.5">Payment</th>
+                        <th class="px-4 py-2.5">Customer Paid</th>
+                        <th class="px-4 py-2.5">Qikink Cost</th>
+                        <th class="px-4 py-2.5">Net Margin</th>
+                        <th class="px-4 py-2.5">Status</th>
+                        <th class="px-4 py-2.5 text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-base-200 dark:divide-base-800">
+                    {% for row in review_queue %}
+                    <tr class="hover:bg-base-50 dark:hover:bg-base-800/40">
+                        <td class="px-4 py-2.5 font-semibold text-base-900 dark:text-white">{{ row.order_number }}</td>
+                        <td class="px-4 py-2.5">
+                            <div class="font-medium text-base-900 dark:text-white">{{ row.customer_name }}</div>
+                            {% if row.phone %}
+                            <a href="tel:{{ row.phone }}" class="text-primary-600 dark:text-primary-400 hover:underline">{{ row.phone }}</a>
+                            {% endif %}
+                        </td>
+                        <td class="px-4 py-2.5">
+                            {% if row.is_cod %}
+                            <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">COD</span>
+                            {% else %}
+                            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">PREPAID</span>
+                            {% endif %}
+                        </td>
+                        <td class="px-4 py-2.5 font-medium">₹{{ row.total }}</td>
+                        <td class="px-4 py-2.5 text-base-500">₹{{ row.qikink_cost }}</td>
+                        <td class="px-4 py-2.5 font-semibold text-emerald-600 dark:text-emerald-400">+₹{{ row.net_margin }}</td>
+                        <td class="px-4 py-2.5">
+                            <span class="px-2 py-0.5 rounded text-[11px] font-semibold {% if row.status == 'qikink_failed' %}bg-red-100 text-red-700{% elif row.status == 'confirmed_by_call' %}bg-blue-100 text-blue-700{% else %}bg-amber-100 text-amber-800{% endif %}">
+                                {{ row.status_label }}
+                            </span>
+                        </td>
+                        <td class="px-4 py-2.5 text-right">
+                            <a href="{{ row.admin_url }}" class="inline-flex items-center px-2.5 py-1 rounded bg-primary-600 text-white hover:bg-primary-700 font-semibold">
+                                Review Order
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="p-6 text-center text-xs text-base-500 dark:text-base-400">
+            No orders currently waiting in the manual review queue.
+        </div>
+        {% endif %}
+    </div>
+
+    {% include "unfold/helpers/app_list_default.html" %}
+</div>
+{% endblock %}

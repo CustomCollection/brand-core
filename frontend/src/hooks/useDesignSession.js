@@ -16,7 +16,7 @@ function formatSavedClock(isoOrNow) {
  * - Session retrieval & full multi-placement canvas re-hydration
  * - Category, colors, sizes, printing method, editable title
  * - Persistent Save (with composite preview thumbnail upload & 'Saved at HH:MM')
- * - Unified Order & Qikink fulfillment submission
+ * - Unified Order & fulfillment submission
  */
 export default function useDesignSession(sessionId, enabled = true) {
   const [session, setSession] = useState(null);

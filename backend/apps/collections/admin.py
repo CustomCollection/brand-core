@@ -2,12 +2,13 @@
 
 from django.contrib import admin
 from django.utils.html import format_html
+from unfold.admin import ModelAdmin
 
 from .models import Collection
 
 
 @admin.register(Collection)
-class CollectionAdmin(admin.ModelAdmin):
+class CollectionAdmin(ModelAdmin):
     list_display = ("name", "slug", "is_active", "sort_order", "product_count", "image_preview")
     list_filter = ("is_active",)
     search_fields = ("name", "slug")

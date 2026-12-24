@@ -62,21 +62,23 @@ class SubmitDesignOrderView(APIView):
             size_id=data.get("size_id"),
             quantity=data["quantity"],
             gateway=data["gateway"],
+            air_shipping=data.get("air_shipping", False),
             user=request.user,
             idempotency_key=data.get("idempotency_key", ""),
+            auto_send_to_qikink=False,
         )
 
         order = fulfillment_order.order
         return Response(
             {
-                "message": "Order placed and submitted to fulfillment successfully.",
+                "message": "Order placed and queued for manual review.",
                 "order_id": order.id if order else None,
                 "order_number": order.order_number if order else fulfillment_order.qikink_order_number,
                 "qikink_order_id": fulfillment_order.qikink_order_id,
                 "qikink_order_number": fulfillment_order.qikink_order_number,
                 "sku": fulfillment_order.sku,
                 "environment": fulfillment_order.environment,
-                "status": order.status if order else "confirmed",
+                "status": order.status if order else "pending_review",
                 "total": str(order.total) if order else "0.00",
             },
             status=status.HTTP_201_CREATED,
@@ -105,6 +107,7 @@ class CreateDesignPrepaidPaymentView(APIView):
             shipping_address=data.get("shipping_address"),
             size_id=data.get("size_id"),
             quantity=data["quantity"],
+            air_shipping=data.get("air_shipping", False),
             user=request.user,
             idempotency_key=data.get("idempotency_key", ""),
         )
@@ -136,6 +139,7 @@ class VerifyDesignPrepaidPaymentView(APIView):
             shipping_address=data.get("shipping_address"),
             size_id=data.get("size_id"),
             quantity=data["quantity"],
+            air_shipping=data.get("air_shipping", False),
             user=request.user,
             idempotency_key=data.get("idempotency_key", ""),
         )
@@ -143,14 +147,14 @@ class VerifyDesignPrepaidPaymentView(APIView):
         order = fulfillment_order.order
         return Response(
             {
-                "message": "Online payment verified and order placed successfully.",
+                "message": "Online payment verified and order queued for review.",
                 "order_id": order.id if order else None,
                 "order_number": order.order_number if order else fulfillment_order.qikink_order_number,
                 "qikink_order_id": fulfillment_order.qikink_order_id,
                 "qikink_order_number": fulfillment_order.qikink_order_number,
                 "sku": fulfillment_order.sku,
                 "environment": fulfillment_order.environment,
-                "status": order.status if order else "confirmed",
+                "status": order.status if order else "pending_review",
                 "total": str(order.total) if order else "0.00",
             },
             status=status.HTTP_201_CREATED,

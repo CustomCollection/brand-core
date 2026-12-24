@@ -65,6 +65,7 @@ api_v1_patterns = [
     path("search/", include("apps.products.urls_search")),
     # CustomCollection Design Engine
     path("catalog/", include("apps.catalog.urls")),
+    path("pricing/", include("apps.pricing.urls")),
     path("designer/", include("apps.designer.urls")),
     path("ai-studio/", include("apps.ai_studio.urls")),
     path("fulfillment/", include("apps.fulfillment.urls")),
@@ -79,6 +80,8 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     # Health check
     path("health/", health_check, name="health-check"),
+    # Live Pricing API (both /api/pricing/calculate/ and /api/v1/pricing/calculate/)
+    path("api/pricing/", include("apps.pricing.urls", namespace="pricing_public")),
     # API v1
     path("api/v1/", include(api_v1_patterns)),
     # API Schema & Documentation

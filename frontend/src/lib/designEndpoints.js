@@ -4,6 +4,11 @@
  * All paths are relative to NEXT_PUBLIC_API_URL (default: /api/v1).
  */
 export const DESIGN_ENDPOINTS = {
+  // Live Pricing Engine
+  PRICING: {
+    CALCULATE: '/pricing/calculate/',
+  },
+
   // Catalog & Garment Blanks (Phase 2)
   CATALOG: {
     CATEGORIES: '/catalog/categories/',

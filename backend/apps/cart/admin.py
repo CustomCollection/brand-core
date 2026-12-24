@@ -1,11 +1,12 @@
 """Cart Django Admin configuration."""
 
 from django.contrib import admin
+from unfold.admin import ModelAdmin, TabularInline
 
 from .models import Cart, CartItem
 
 
-class CartItemInline(admin.TabularInline):
+class CartItemInline(TabularInline):
     model = CartItem
     extra = 0
     readonly_fields = ("product", "size", "color", "quantity", "line_total")
@@ -17,7 +18,7 @@ class CartItemInline(admin.TabularInline):
 
 
 @admin.register(Cart)
-class CartAdmin(admin.ModelAdmin):
+class CartAdmin(ModelAdmin):
     list_display = ("user", "total_items", "subtotal_display", "created_at")
     search_fields = ("user__email",)
     inlines = [CartItemInline]

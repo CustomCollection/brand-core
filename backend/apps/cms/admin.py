@@ -8,6 +8,7 @@ contact details, and footer content — all without code changes.
 
 from django.contrib import admin
 from django.utils.html import format_html
+from unfold.admin import ModelAdmin
 
 from .models import (
     AnnouncementBar,
@@ -20,7 +21,7 @@ from .models import (
 
 
 @admin.register(SiteConfig)
-class SiteConfigAdmin(admin.ModelAdmin):
+class SiteConfigAdmin(ModelAdmin):
     """Singleton site configuration — all brand and contact info."""
 
     fieldsets = (
@@ -67,7 +68,7 @@ class SiteConfigAdmin(admin.ModelAdmin):
 
 
 @admin.register(HeroBanner)
-class HeroBannerAdmin(admin.ModelAdmin):
+class HeroBannerAdmin(ModelAdmin):
     list_display = ("title", "show_content", "is_active", "sort_order", "image_preview", "created_at")
     list_filter = ("is_active", "show_content")
     list_editable = ("show_content", "is_active", "sort_order")
@@ -84,7 +85,7 @@ class HeroBannerAdmin(admin.ModelAdmin):
 
 
 @admin.register(HomepageSection)
-class HomepageSectionAdmin(admin.ModelAdmin):
+class HomepageSectionAdmin(ModelAdmin):
     list_display = ("title", "collection", "subtitle", "is_active", "sort_order")
     list_filter = ("is_active", "collection")
     list_editable = ("is_active", "sort_order")
@@ -93,7 +94,7 @@ class HomepageSectionAdmin(admin.ModelAdmin):
 
 
 @admin.register(AnnouncementBar)
-class AnnouncementBarAdmin(admin.ModelAdmin):
+class AnnouncementBarAdmin(ModelAdmin):
     list_display = ("text", "link_url", "sort_order", "is_active", "created_at")
     list_filter = ("is_active",)
     list_editable = ("sort_order", "is_active")
@@ -101,7 +102,7 @@ class AnnouncementBarAdmin(admin.ModelAdmin):
 
 
 @admin.register(ContactMessage)
-class ContactMessageAdmin(admin.ModelAdmin):
+class ContactMessageAdmin(ModelAdmin):
     list_display = ("name", "email", "phone", "subject", "is_read", "created_at")
     list_filter = ("is_read", "created_at")
     list_editable = ("is_read",)
@@ -111,7 +112,7 @@ class ContactMessageAdmin(admin.ModelAdmin):
 
 
 @admin.register(NewsletterSubscriber)
-class NewsletterSubscriberAdmin(admin.ModelAdmin):
+class NewsletterSubscriberAdmin(ModelAdmin):
     list_display = ("email", "is_active", "created_at")
     list_filter = ("is_active", "created_at")
     list_editable = ("is_active",)

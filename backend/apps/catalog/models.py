@@ -9,6 +9,7 @@ Responsible for:
 - Provider SKU and product mappings (e.g. Qikink catalog SKU mappings).
 """
 
+from decimal import Decimal
 from django.core.validators import MinValueValidator
 from django.db import models
 
@@ -19,36 +20,62 @@ class PrintingMethod(TimeStampedModel):
     """
     Printing techniques supported by fulfillment providers.
 
-    Managed via Django Admin so admins can add new techniques (e.g. Sublimation,
-    Embroidery, Puff) without code changes.
+    Managed via Django Admin so admins can add/toggle techniques (DTF, DTG,
+    Embroidery, Vinyl) and adjust per-sq-inch rates without code changes.
     """
 
-    name = models.CharField(max_length=100, unique=True, help_text="e.g. DTG Printing, DTF Printing")
-    code = models.SlugField(max_length=50, unique=True, help_text="e.g. dtg, dtf, sublimation")
+    name = models.CharField(max_length=100, unique=True, help_text="e.g. DTF Printing, DTG White")
+    code = models.SlugField(max_length=50, unique=True, help_text="e.g. dtf, dtg-white, embroidery")
     qikink_print_type_id = models.PositiveIntegerField(
         help_text="Qikink print_type_id enum (e.g. 1=DTG, 17=DTF, 2=All Over Print, 3=Embroidery, 23=Sublimation)"
     )
     description = models.TextField(blank=True, default="")
+    rate_per_sq_in = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        default=Decimal("0.75"),
+        validators=[MinValueValidator(0)],
+        help_text="Print cost rate per square inch in INR for front/back placements",
+    )
+    min_charge = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("80.00"),
+        validators=[MinValueValidator(0)],
+        help_text="Minimum print charge per front/back placement in INR",
+    )
+    pocket_sleeve_fee = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("50.00"),
+        validators=[MinValueValidator(0)],
+        help_text="Flat fee per pocket/chest/sleeve placement in INR",
+    )
     max_width_inches = models.DecimalField(
         max_digits=5,
         decimal_places=2,
-        default=16.00,
-        help_text="Max print width allowed by provider in inches (e.g. 16.0 for DTG, 18.0 for DTF)",
+        default=14.00,
+        help_text="Max print width allowed by provider in inches (e.g. 14.0 for Qikink DTF)",
     )
     max_height_inches = models.DecimalField(
         max_digits=5,
         decimal_places=2,
-        default=20.00,
-        help_text="Max print height allowed by provider in inches (e.g. 20.0 for DTG, 20.0 for DTF)",
+        default=18.00,
+        help_text="Max print height allowed by provider in inches (e.g. 18.0 for Qikink DTF)",
     )
     additional_cost = models.DecimalField(
         max_digits=10,
         decimal_places=2,
         default=0.00,
         validators=[MinValueValidator(0)],
-        help_text="Additional base cost for this printing technique (in INR)",
+        help_text="Legacy flat surcharge (prefer rate_per_sq_in / min_charge / pocket_sleeve_fee)",
     )
     is_active = models.BooleanField(default=True, help_text="Show as available option in design editor")
+    is_default = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="Default active technique preselected in pricing & studio (DTF)",
+    )
     sort_order = models.PositiveIntegerField(default=0, help_text="Display order in design editor")
 
     class Meta:
@@ -58,6 +85,11 @@ class PrintingMethod(TimeStampedModel):
 
     def __str__(self):
         return f"{self.name} (Qikink ID: {self.qikink_print_type_id})"
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.is_default:
+            PrintingMethod.objects.exclude(pk=self.pk).filter(is_default=True).update(is_default=False)
 
 
 class Category(TimeStampedModel):
@@ -76,9 +108,43 @@ class Category(TimeStampedModel):
     base_price = models.DecimalField(
         max_digits=10,
         decimal_places=2,
-        default=499.00,
+        default=425.00,
         validators=[MinValueValidator(0)],
-        help_text="Base plain garment price in INR",
+        help_text="Customer-facing display base price (qikink_base_price + safety_buffer + profit)",
+    )
+    qikink_style_code = models.CharField(
+        max_length=40,
+        blank=True,
+        default="",
+        help_text="Qikink garment style reference (e.g. UC21, UC22, MS36, MF31, Women's Crew)",
+    )
+    qikink_base_price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("185.00"),
+        validators=[MinValueValidator(0)],
+        help_text="Qikink blank garment base cost in INR (never mixed with profit)",
+    )
+    safety_buffer = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("20.00"),
+        validators=[MinValueValidator(0)],
+        help_text="Zero-loss safety buffer in INR (~₹15-₹20) kept separate from profit",
+    )
+    profit = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("220.00"),
+        validators=[MinValueValidator(0)],
+        help_text="Brand net profit per garment in INR (safe to set to 0 without losing money)",
+    )
+    gst_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("5.00"),
+        validators=[MinValueValidator(0)],
+        help_text="GST percentage applied on (qikink_base_price + print_total)",
     )
     sku_prefix = models.CharField(
         max_length=30,
@@ -226,6 +292,33 @@ class Category(TimeStampedModel):
         verbose_name = "category"
         verbose_name_plural = "categories"
         ordering = ["sort_order", "name"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._initial_pricing_tuple = (
+            self.qikink_base_price,
+            self.safety_buffer,
+            self.profit,
+        )
+
+    @property
+    def display_base_price(self):
+        return (
+            Decimal(str(self.qikink_base_price))
+            + Decimal(str(self.safety_buffer))
+            + Decimal(str(self.profit))
+        ).quantize(Decimal("0.01"))
+
+    def save(self, *args, **kwargs):
+        current_pricing = (self.qikink_base_price, self.safety_buffer, self.profit)
+        if not self._state.adding and current_pricing != getattr(self, "_initial_pricing_tuple", None):
+            self.base_price = self.display_base_price
+        elif self._state.adding and (
+            self.base_price is None or self.base_price in (Decimal("425.00"), Decimal("499.00"))
+        ):
+            self.base_price = self.display_base_price
+        super().save(*args, **kwargs)
+        self._initial_pricing_tuple = (self.qikink_base_price, self.safety_buffer, self.profit)
 
     def __str__(self):
         return self.name

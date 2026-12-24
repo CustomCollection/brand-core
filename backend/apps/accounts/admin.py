@@ -10,11 +10,13 @@ Customized for usability as the business operations panel with:
 
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from unfold.admin import ModelAdmin, StackedInline
+from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
 
 from .models import Address, Profile, User
 
 
-class ProfileInline(admin.StackedInline):
+class ProfileInline(StackedInline):
     """Inline Profile editing within the User admin."""
 
     model = Profile
@@ -25,10 +27,13 @@ class ProfileInline(admin.StackedInline):
 
 
 @admin.register(User)
-class UserAdmin(BaseUserAdmin):
+class UserAdmin(BaseUserAdmin, ModelAdmin):
     """Custom admin for the User model using email as the identifier."""
 
     model = User
+    form = UserChangeForm
+    add_form = UserCreationForm
+    change_password_form = AdminPasswordChangeForm
     inlines = [ProfileInline]
 
     # List view
@@ -113,7 +118,7 @@ class UserAdmin(BaseUserAdmin):
 
 
 @admin.register(Address)
-class AddressAdmin(admin.ModelAdmin):
+class AddressAdmin(ModelAdmin):
     """Admin configuration for user addresses."""
 
     list_display = (

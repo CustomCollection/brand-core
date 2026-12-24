@@ -55,23 +55,38 @@ class Command(BaseCommand):
         with open(config_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
 
-        # 1. Ensure DTF Printing method exists & is primary (Phase 1: DTF only)
+        # 1. Ensure DTF & future PrintMethods exist (preserving admin overrides if already configured)
+        from apps.pricing.management.commands.seed_pricing_config import (
+            CATEGORY_PRICING_MAP,
+            PRINT_METHODS_SEED,
+        )
+        from apps.pricing.models import SitePricingConfig
+
+        SitePricingConfig.get_config()
         pt_cfg = cfg.get("print_type", {})
         dtf_method, _ = PrintingMethod.objects.update_or_create(
             code="dtf",
             defaults={
-                "name": pt_cfg.get("name", "DTF Printing"),
+                "name": pt_cfg.get("name", "DTF"),
                 "qikink_print_type_id": pt_cfg.get("qikink_print_type_id", 17),
                 "description": "High-vibrancy Direct-to-Film (DTF) transfer suitable for all cotton colors.",
-                "max_width_inches": Decimal(str(pt_cfg.get("max_width_inches", 18.0))),
-                "max_height_inches": Decimal(str(pt_cfg.get("max_height_inches", 20.0))),
+                "rate_per_sq_in": Decimal("0.75"),
+                "min_charge": Decimal("80.00"),
+                "pocket_sleeve_fee": Decimal("50.00"),
+                "max_width_inches": Decimal(str(pt_cfg.get("max_width_inches", 14.0))),
+                "max_height_inches": Decimal(str(pt_cfg.get("max_height_inches", 18.0))),
                 "additional_cost": Decimal("0.00"),
                 "is_active": True,
+                "is_default": True,
                 "sort_order": 1,
             },
         )
-        # Deactivate non-DTF printing methods for Phase 1
-        PrintingMethod.objects.exclude(pk=dtf_method.pk).update(is_active=False)
+        for pm_entry in PRINT_METHODS_SEED:
+            if pm_entry["code"] != "dtf":
+                PrintingMethod.objects.get_or_create(
+                    code=pm_entry["code"],
+                    defaults={k: v for k, v in pm_entry.items() if k != "code"},
+                )
 
         # 2. Delete old categories (and any draft DesignSessions pointing to them via PROTECT)
         target_slugs = [c["slug"] for c in cfg["categories"]]
@@ -125,15 +140,28 @@ class Command(BaseCommand):
             fr_pl = cat_data["placements"].get("fr", {})
             fr_max = fr_pl.get("maxInches", {"w": 14.0, "h": 18.0})
 
+            pricing_defaults = CATEGORY_PRICING_MAP.get(cat_data["slug"], {})
+            q_base = pricing_defaults.get("qikink_base_price", Decimal("185.00"))
+            s_buf = pricing_defaults.get("safety_buffer", Decimal("20.00"))
+            prof = pricing_defaults.get("profit", Decimal("220.00"))
+            gst_p = pricing_defaults.get("gst_percent", Decimal("5.00"))
+            style_code = pricing_defaults.get("qikink_style_code", "")
+            disp_base = q_base + s_buf + prof
+
             category, _ = Category.objects.update_or_create(
                 slug=cat_data["slug"],
                 defaults={
                     "name": cat_data["name"],
                     "sku_prefix": cat_data["sku_prefix"],
+                    "qikink_style_code": style_code,
+                    "qikink_base_price": q_base,
+                    "safety_buffer": s_buf,
+                    "profit": prof,
+                    "gst_percent": gst_p,
                     "has_model": cat_data.get("has_model", False),
                     "short_description": cat_data.get("short_description", ""),
                     "description": cat_data.get("description", ""),
-                    "base_price": Decimal(str(cat_data["base_price"])),
+                    "base_price": disp_base,
                     "default_color": default_color,
                     "color_overrides": color_overrides,
                     "is_active": True,

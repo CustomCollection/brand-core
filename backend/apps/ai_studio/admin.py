@@ -4,11 +4,12 @@ Admin configuration for AI Design Workspace.
 
 from django.contrib import admin
 from django.utils.html import format_html
+from unfold.admin import ModelAdmin, TabularInline
 
 from .models import AIConversation, AIMessage, GeneratedArtwork, TokenPackage, UserTokenAccount
 
 
-class AIMessageInline(admin.TabularInline):
+class AIMessageInline(TabularInline):
     model = AIMessage
     extra = 0
     fields = ("role", "content", "reference_preview", "artwork_preview", "created_at")
@@ -34,7 +35,7 @@ class AIMessageInline(admin.TabularInline):
 
 
 @admin.register(AIConversation)
-class AIConversationAdmin(admin.ModelAdmin):
+class AIConversationAdmin(ModelAdmin):
     list_display = ("title", "user", "session_key", "total_generations", "updated_at", "created_at")
     search_fields = ("title", "user__email", "session_key")
     list_filter = ("created_at", "updated_at")
@@ -42,7 +43,7 @@ class AIConversationAdmin(admin.ModelAdmin):
 
 
 @admin.register(GeneratedArtwork)
-class GeneratedArtworkAdmin(admin.ModelAdmin):
+class GeneratedArtworkAdmin(ModelAdmin):
     list_display = ("preview", "prompt_short", "user", "provider", "model_name", "created_at")
     list_filter = ("provider", "created_at")
     search_fields = ("prompt_used", "user__email")
@@ -62,14 +63,14 @@ class GeneratedArtworkAdmin(admin.ModelAdmin):
 
 
 @admin.register(UserTokenAccount)
-class UserTokenAccountAdmin(admin.ModelAdmin):
+class UserTokenAccountAdmin(ModelAdmin):
     list_display = ("user", "session_key", "daily_free_tokens", "purchased_tokens", "total_tokens_used", "last_reset_date")
     search_fields = ("user__email", "session_key")
     list_filter = ("last_reset_date",)
 
 
 @admin.register(TokenPackage)
-class TokenPackageAdmin(admin.ModelAdmin):
+class TokenPackageAdmin(ModelAdmin):
     list_display = ("name", "tokens", "price", "badge_text", "is_active", "sort_order")
     list_editable = ("price", "is_active", "sort_order")
     ordering = ("sort_order", "price")

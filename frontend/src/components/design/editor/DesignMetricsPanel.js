@@ -4,6 +4,29 @@ import { useState, useRef } from 'react';
 import { Upload, Sparkles, Check, AlertTriangle, ShieldCheck, ChevronRight, Save, ShoppingBag, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
+const ZONE_LABELS = {
+  front: 'Front',
+  back: 'Back',
+  left_pocket: 'Left Pocket',
+  right_pocket: 'Right Pocket',
+  left_chest: 'Left Chest',
+  right_chest: 'Right Chest',
+  pocket: 'Pocket',
+  left_sleeve: 'Left Sleeve',
+  right_sleeve: 'Right Sleeve',
+  fr: 'Front',
+  bk: 'Back',
+  lp: 'Left Pocket',
+  rp: 'Right Pocket',
+  ls: 'Left Sleeve',
+  rs: 'Right Sleeve',
+};
+
+function fmtRupees(val) {
+  const num = Number(val || 0);
+  return Number.isInteger(num) ? `₹${num}` : `₹${num.toFixed(2)}`;
+}
+
 export default function DesignMetricsPanel({
   category,
   selectedColor,
@@ -14,6 +37,8 @@ export default function DesignMetricsPanel({
   onSelectPrintingMethod,
   metrics,
   activePlacement,
+  pricing,
+  isPricingLoading = false,
   onAddArtwork,
   onOpenAIDrawer,
   onSave,
@@ -50,10 +75,15 @@ export default function DesignMetricsPanel({
     }
   };
 
-  // Compute live price
-  const basePrice = Number(category?.base_price || 349);
-  const printAddon = Number(selectedPrintingMethod?.additional_cost || 0);
-  const totalPrice = basePrice + printAddon;
+  // Compute live price breakdown from /api/pricing/calculate/ (fallback to category display base)
+  const displayBasePrice = Number(
+    pricing?.base_display_price ?? category?.display_base_price ?? category?.base_price ?? 0
+  );
+  const printTotal = Number(pricing?.print_total ?? 0);
+  const gstAmount = Number(pricing?.gst_amount ?? 0);
+  const gstPercent = pricing?.gst_percent ? Number(pricing.gst_percent) : 5;
+  const placementsBreakdown = pricing?.placements_breakdown || [];
+  const totalEstimateBeforeShipping = displayBasePrice + printTotal + gstAmount;
 
   // Placement label
   const placementLabels = {
@@ -349,16 +379,58 @@ export default function DesignMetricsPanel({
 
       {/* Bottom Action Footer */}
       <div className="p-4 sm:p-5 border-t border-border bg-surface space-y-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <span className="text-[10px] uppercase font-semibold text-text-muted block tracking-widest">
-              Total Estimate
-            </span>
-            <span className="text-2xl font-light text-text-primary">
-              ₹{totalPrice.toFixed(0)}
-            </span>
+        {/* Live Price Breakdown */}
+        <div
+          className={cn(
+            'rounded-lg bg-background border border-border p-3 space-y-1.5 text-xs transition-opacity',
+            isPricingLoading && 'opacity-70 animate-pulse'
+          )}
+        >
+          <div className="flex items-center justify-between text-text-secondary">
+            <span>Base Tee</span>
+            <span className="font-medium text-text-primary">{fmtRupees(displayBasePrice)}</span>
           </div>
 
+          {placementsBreakdown.length > 0 ? (
+            placementsBreakdown.map((item, idx) => (
+              <div key={`${item.zone}-${idx}`} className="flex items-center justify-between text-text-secondary gap-2">
+                <span className="truncate">
+                  {ZONE_LABELS[item.zone] || item.zone}
+                  {item.width_in && item.height_in
+                    ? ` (${Number(item.width_in).toFixed(1)}" × ${Number(item.height_in).toFixed(1)}")`
+                    : ''}
+                </span>
+                <span className="font-medium text-text-primary shrink-0">{fmtRupees(item.cost)}</span>
+              </div>
+            ))
+          ) : (
+            <div className="flex items-center justify-between text-text-muted">
+              <span>Custom Print(s)</span>
+              <span>₹0</span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between text-text-secondary">
+            <span>Estimated GST ({gstPercent}%)</span>
+            <span className="font-medium text-text-primary">{fmtRupees(gstAmount)}</span>
+          </div>
+
+          <div className="border-t border-border-light pt-2 flex items-center justify-between">
+            <div>
+              <span className="text-[10px] uppercase font-semibold text-text-muted block tracking-widest">
+                Total Estimate
+              </span>
+              <span className="text-[10px] text-text-muted">Before shipping</span>
+            </div>
+            <div className="text-right">
+              <span className="text-2xl font-light text-text-primary" data-testid="studio-total-estimate">
+                {fmtRupees(totalEstimateBeforeShipping)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end min-h-[20px]">
           {saveStatus === 'saving' ? (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-text-secondary">
               <Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving...

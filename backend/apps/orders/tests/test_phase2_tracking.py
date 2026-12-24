@@ -2,6 +2,7 @@
 Phase 2 unit & integration tests for Unified Order Flow and 15-Minute TTL Qikink Tracking.
 """
 
+from decimal import Decimal
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
@@ -19,11 +20,14 @@ from apps.fulfillment.models import FulfillmentOrder
 from apps.fulfillment.services import (
     map_qikink_status,
     sanitize_indian_phone,
+    send_order_to_qikink,
     submit_design_session_to_qikink,
     sync_order_tracking,
 )
 from apps.orders.models import Order, OrderItem, Shipment
 from apps.payments.models import Payment
+from apps.pricing.management.commands.seed_pricing_config import apply_seed_pricing_config
+from apps.pricing.services import calculate_qikink_pricing
 from apps.products.models import Color, Size
 
 User = get_user_model()
@@ -53,9 +57,14 @@ class Phase2OrderAndTrackingTests(TestCase):
             name="Classic Crew T-Shirt",
             slug="classic-crew-t-shirt",
             sku_prefix="MRnHs",
-            base_price=599,
+            qikink_style_code="UC21",
+            qikink_base_price=Decimal("185.00"),
+            safety_buffer=Decimal("20.00"),
+            profit=Decimal("220.00"),
+            gst_percent=Decimal("5.00"),
             default_color=self.color,
         )
+        apply_seed_pricing_config()
         self.category.colors.add(self.color)
         self.category.sizes.add(self.size)
         ProviderProductMapping.objects.create(
@@ -121,11 +130,13 @@ class Phase2OrderAndTrackingTests(TestCase):
             gateway="Prepaid",
             user=self.user,
             idempotency_key="idem-key-123",
+            auto_send_to_qikink=True,
         )
 
         self.assertEqual(fo.qikink_order_id, "987654321")
         self.assertEqual(fo.status, FulfillmentOrder.Status.CREATED)
         self.assertIsNotNone(fo.order)
+        self.assertEqual(fo.order.status, Order.Status.SENT_TO_QIKINK)
         self.assertEqual(fo.request_payload["shipping_address"]["phone"], "9876543210")
         self.assertEqual(fo.order.items.first().design_snapshot["placements"][0]["design_code"], "DSG_TEST1234")
 
@@ -137,6 +148,7 @@ class Phase2OrderAndTrackingTests(TestCase):
             gateway="Prepaid",
             user=self.user,
             idempotency_key="idem-key-123",
+            auto_send_to_qikink=True,
         )
         self.assertEqual(fo.id, fo2.id)
         self.assertEqual(mock_post.call_count, 1)
@@ -165,6 +177,7 @@ class Phase2OrderAndTrackingTests(TestCase):
                 gateway="Prepaid",
                 user=self.user,
                 idempotency_key="idem-fail-1",
+                auto_send_to_qikink=True,
             )
 
         self.assertEqual(Order.objects.count(), 0)
@@ -309,11 +322,20 @@ class Phase2OrderAndTrackingTests(TestCase):
     def test_prepaid_razorpay_flow_verifies_before_qikink_and_avoids_ghost_orders(
         self, mock_post, _mock_token, mock_rzp_client_fn
     ):
+        expected_pricing = calculate_qikink_pricing(
+            category=self.category,
+            placements=[{"zone": "fr", "width_in": 10.0, "height_in": 12.0}],
+            is_cod=False,
+            air_shipping=False,
+            quantity=1,
+        )
+        expected_paise = int(expected_pricing["decimals"]["customer_total"] * 100)
+
         rzp_client = MagicMock()
         rzp_client.order.create.return_value = {"id": "order_RzpTest123"}
         rzp_client.order.fetch.return_value = {
             "id": "order_RzpTest123",
-            "amount": 69800,  # 599 + 99 shipping = 698.00 INR
+            "amount": expected_paise,
             "notes": {"session_id": str(self.session.id)},
         }
         mock_rzp_client_fn.return_value = rzp_client
@@ -333,7 +355,7 @@ class Phase2OrderAndTrackingTests(TestCase):
         )
         self.assertEqual(res_create.status_code, 200)
         self.assertEqual(res_create.json()["data"]["razorpay_order_id"], "order_RzpTest123")
-        self.assertEqual(res_create.json()["data"]["amount"], 69800)
+        self.assertEqual(res_create.json()["data"]["amount"], expected_paise)
         self.assertEqual(Order.objects.count(), 0)
         self.assertEqual(FulfillmentOrder.objects.count(), 0)
         mock_post.assert_not_called()
@@ -359,14 +381,8 @@ class Phase2OrderAndTrackingTests(TestCase):
         self.assertEqual(Order.objects.count(), 0)
         mock_post.assert_not_called()
 
-        # 3. Valid signature verifies payment, submits to Qikink, and creates paid Payment + Order
+        # 3. Valid signature verifies payment and places Order into pending_review (0 automatic Qikink calls!)
         rzp_client.utility.verify_payment_signature.side_effect = None
-        mock_post.return_value.status_code = 200
-        mock_post.return_value.json.return_value = {
-            "message": "Order created successfully",
-            "order_id": 77889900,
-            "status_code": "200",
-        }
         res_ok = self.client.post(
             "/api/v1/fulfillment/verify-prepaid-payment/",
             {
@@ -384,12 +400,25 @@ class Phase2OrderAndTrackingTests(TestCase):
         )
         self.assertEqual(res_ok.status_code, 201)
         data = res_ok.json()["data"]
-        self.assertEqual(data["qikink_order_id"], "77889900")
+        self.assertEqual(data["status"], Order.Status.PENDING_REVIEW)
         self.assertEqual(Order.objects.count(), 1)
         order = Order.objects.first()
-        self.assertEqual(order.status, Order.Status.CONFIRMED)
+        self.assertEqual(order.status, Order.Status.PENDING_REVIEW)
         pay = Payment.objects.get(order=order)
         self.assertEqual(pay.method, "razorpay")
         self.assertEqual(pay.status, "paid")
         self.assertEqual(pay.razorpay_payment_id, "pay_Valid123")
+        mock_post.assert_not_called()
+
+        # 4. Admin clicks 'Send to Qikink' -> dispatches to Qikink and updates Order -> sent_to_qikink
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json.return_value = {
+            "message": "Order created successfully",
+            "order_id": 77889900,
+            "status_code": "200",
+        }
+        sent_order, sent_fo = send_order_to_qikink(order.id)
+        self.assertEqual(sent_order.status, Order.Status.SENT_TO_QIKINK)
+        self.assertEqual(sent_order.qikink_order_id, "77889900")
+        self.assertEqual(sent_fo.qikink_order_id, "77889900")
         mock_post.assert_called_once()
