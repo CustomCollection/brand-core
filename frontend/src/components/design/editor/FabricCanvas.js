@@ -9,8 +9,9 @@ import {
   forwardRef,
   useMemo,
 } from 'react';
-import { Trash2, RotateCw, AlignCenter, AlertCircle, AlertTriangle } from 'lucide-react';
+import { Trash2, RotateCw, AlignCenter, AlertCircle, AlertTriangle, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { trimTransparentBounds } from '@/lib/imageTrim';
 
 const LOGICAL_WIDTH = 600;
 const HIGHLIGHT_OPACITY = 0.2;
@@ -143,6 +144,8 @@ const FabricCanvas = forwardRef(function FabricCanvas(
     placementConfig = null,
     savedPlacementData = null,
     onMetricsChange = () => {},
+    onUploadTrimmedBlob = null,
+    isPreparingArtwork = false,
   },
   ref
 ) {
@@ -153,6 +156,8 @@ const FabricCanvas = forwardRef(function FabricCanvas(
   const activeObjRef = useRef(null);
   const savedPlacementRef = useRef(savedPlacementData);
   savedPlacementRef.current = savedPlacementData;
+  const uploadTrimmedRef = useRef(onUploadTrimmedBlob);
+  uploadTrimmedRef.current = onUploadTrimmedBlob;
 
   const [hasSelection, setHasSelection] = useState(false);
   const [isOutsidePrintArea, setIsOutsidePrintArea] = useState(false);
@@ -337,7 +342,7 @@ const FabricCanvas = forwardRef(function FabricCanvas(
     if (artworkObj) {
       const metrics = calculateMetrics(artworkObj);
       const serializedObjects = artworkObjects.map((o) => {
-        const objData = o.toObject(['originalWidthPx', 'originalHeightPx', 'assetUrl']);
+        const objData = o.toObject(['originalWidthPx', 'originalHeightPx', 'assetUrl', 'isTrimmed']);
         delete objData.clipPath; // rebuilt cleanly from config on load
         return objData;
       });
@@ -407,6 +412,8 @@ const FabricCanvas = forwardRef(function FabricCanvas(
       fabricCanvasRef.current = null;
       maskLayerRef.current = null;
     }
+    setHasSelection(false);
+    activeObjRef.current = null;
 
     const canvas = new fabricLib.Canvas(canvasElRef.current, {
       width: logicalW,
@@ -532,13 +539,79 @@ const FabricCanvas = forwardRef(function FabricCanvas(
           );
         }
 
-        // Restore saved artwork for this placement
+        // Restore saved artwork for this placement (auto-trimming legacy untrimmed images)
         const savedJson = savedPlacementRef.current?.canvasJson;
         if (savedJson && Array.isArray(savedJson.objects) && savedJson.objects.length > 0) {
           const enlivened = await enlivenWithCors(fabricLib, savedJson.objects);
           if (!cancelled && fabricCanvasRef.current === canvas) {
             const clipRect = createPrintClipRect(fabricLib);
-            enlivened.forEach((obj) => {
+            for (const obj of enlivened) {
+              if (obj?.type === 'image' && !obj.isTrimmed) {
+                const rawSrc = obj.assetUrl || obj.getSrc?.() || obj.src;
+                if (rawSrc && !rawSrc.startsWith('data:') && !rawSrc.startsWith('blob:')) {
+                  try {
+                    const trimmed = await trimTransparentBounds(rawSrc);
+                    if (trimmed.wasTrimmed && trimmed.blob && !cancelled && fabricCanvasRef.current === canvas) {
+                      const prevScaleX = obj.scaleX || 1;
+                      const prevScaleY = obj.scaleY || 1;
+                      const dxLocal =
+                        (obj.flipX
+                          ? trimmed.originalWidth - trimmed.minX - trimmed.width
+                          : trimmed.minX) * prevScaleX;
+                      const dyLocal =
+                        (obj.flipY
+                          ? trimmed.originalHeight - trimmed.minY - trimmed.height
+                          : trimmed.minY) * prevScaleY;
+                      const rad = ((obj.angle || 0) * Math.PI) / 180;
+                      const dx = dxLocal * Math.cos(rad) - dyLocal * Math.sin(rad);
+                      const dy = dxLocal * Math.sin(rad) + dyLocal * Math.cos(rad);
+
+                      const blobUrl = URL.createObjectURL(trimmed.blob);
+                      const trimmedImgEl = await new Promise((resolveEl, rejectEl) => {
+                        const im = new Image();
+                        im.onload = () => resolveEl(im);
+                        im.onerror = rejectEl;
+                        im.src = blobUrl;
+                      });
+                      obj.setElement(trimmedImgEl);
+                      URL.revokeObjectURL(blobUrl);
+
+                      obj.set({
+                        left: (obj.left || 0) + dx,
+                        top: (obj.top || 0) + dy,
+                        width: trimmed.width,
+                        height: trimmed.height,
+                        originalWidthPx: trimmed.width,
+                        originalHeightPx: trimmed.height,
+                        isTrimmed: true,
+                      });
+                      obj.setCoords();
+
+                      // Upload trimmed PNG cleanly in background so S3 URL matches permanent assets
+                      if (uploadTrimmedRef.current && trimmed.file) {
+                        uploadTrimmedRef.current(trimmed.file)
+                          .then((uploaded) => {
+                            if (!cancelled && fabricCanvasRef.current === canvas && uploaded?.image_url) {
+                              obj.assetUrl = uploaded.image_url;
+                              if (typeof obj.setSrc === 'function') {
+                                obj.setSrc(uploaded.image_url, () => canvas.requestRenderAll(), {
+                                  crossOrigin: 'anonymous',
+                                });
+                              }
+                              emitMetricsUpdate();
+                            }
+                          })
+                          .catch(() => {});
+                      }
+                    } else {
+                      obj.isTrimmed = true;
+                    }
+                  } catch {
+                    // Keep original loaded image cleanly on trim error
+                  }
+                }
+              }
+
               obj.set({
                 clipPath: clipRect,
                 cornerColor: '#C9A96E',
@@ -546,10 +619,10 @@ const FabricCanvas = forwardRef(function FabricCanvas(
                 cornerSize: 10,
                 transparentCorners: false,
                 borderColor: '#C9A96E',
-                padding: 4,
+                padding: 0,
               });
               canvas.add(obj);
-            });
+            }
           }
         }
 
@@ -781,17 +854,37 @@ const FabricCanvas = forwardRef(function FabricCanvas(
   useImperativeHandle(
     ref,
     () => ({
-      addArtwork: async (imageUrl, widthPx = 0, heightPx = 0) => {
+      addArtwork: async (imageUrl, widthPx = 0, heightPx = 0, { alreadyTrimmed = false } = {}) => {
         const canvas = fabricCanvasRef.current;
         if (!canvas || !fabricLib || !imageUrl) return;
 
         try {
-          const img = await loadFabricImage(fabricLib, imageUrl);
+          let finalUrl = imageUrl;
+          let trimmedWidth = widthPx;
+          let trimmedHeight = heightPx;
+
+          if (!alreadyTrimmed && !imageUrl.startsWith('data:') && !imageUrl.startsWith('blob:')) {
+            try {
+              const trimmed = await trimTransparentBounds(imageUrl);
+              if (trimmed.wasTrimmed && trimmed.file && uploadTrimmedRef.current) {
+                const uploaded = await uploadTrimmedRef.current(trimmed.file);
+                if (uploaded?.image_url) {
+                  finalUrl = uploaded.image_url;
+                  trimmedWidth = uploaded.width_px || trimmed.width;
+                  trimmedHeight = uploaded.height_px || trimmed.height;
+                }
+              }
+            } catch {
+              // Fall back to direct URL if trim fails
+            }
+          }
+
+          const img = await loadFabricImage(fabricLib, finalUrl);
           if (!img || fabricCanvasRef.current !== canvas) return;
 
           const el = img.getElement?.();
-          const imgW = img.width || el?.naturalWidth || widthPx;
-          const imgH = img.height || el?.naturalHeight || heightPx;
+          const imgW = img.width || el?.naturalWidth || trimmedWidth;
+          const imgH = img.height || el?.naturalHeight || trimmedHeight;
           if (!imgW || !imgH) {
             throw new Error('Loaded artwork image has invalid 0x0 dimensions.');
           }
@@ -800,12 +893,13 @@ const FabricCanvas = forwardRef(function FabricCanvas(
             img.set({ width: imgW, height: imgH });
           }
 
-          const natW = widthPx || el?.naturalWidth || imgW;
-          const natH = heightPx || el?.naturalHeight || imgH;
+          const natW = trimmedWidth || el?.naturalWidth || imgW;
+          const natH = trimmedHeight || el?.naturalHeight || imgH;
 
           img.originalWidthPx = natW;
           img.originalHeightPx = natH;
-          img.assetUrl = imageUrl;
+          img.assetUrl = finalUrl;
+          img.isTrimmed = true;
 
           // Remove existing artwork only after the replacement loads cleanly
           const existing = canvas.getObjects().filter((o) => !o.isGarmentLayer);
@@ -830,7 +924,7 @@ const FabricCanvas = forwardRef(function FabricCanvas(
             cornerSize: 10,
             transparentCorners: false,
             borderColor: '#C9A96E',
-            padding: 4,
+            padding: 0,
           });
 
           canvas.add(img);
@@ -927,36 +1021,47 @@ const FabricCanvas = forwardRef(function FabricCanvas(
         {/* Interactive Fabric.js Canvas (contains 3-layer stack + clipped artwork) */}
         <canvas ref={canvasElRef} className="block w-full h-full" />
 
-        {/* Loading indicator */}
-        {isLayersLoading && (
-          <div className="absolute inset-0 bg-background/70 flex items-center justify-center pointer-events-none z-20">
-            <div className="text-xs font-medium uppercase tracking-widest text-text-secondary animate-pulse">
-              Loading garment...
+        {/* Loading / Trimming indicator */}
+        {(isLayersLoading || isPreparingArtwork) && (
+          <div className="absolute inset-0 bg-background/75 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 pointer-events-none z-20">
+            <Loader2 className="w-5 h-5 animate-spin text-accent-dark" />
+            <div className="text-[11px] font-semibold uppercase tracking-widest text-text-secondary">
+              {isPreparingArtwork ? 'Tightening artwork bounds...' : 'Loading garment...'}
             </div>
           </div>
         )}
 
-        {/* Clean Dashed Print Area Boundary (no internal text overlay) */}
-        <div
-          className={cn(
-            'absolute border-2 border-dashed pointer-events-none transition-colors duration-150 z-10',
-            isOutsidePrintArea
-              ? 'border-error bg-error/10 ring-2 ring-error/25'
-              : 'border-accent/80'
-          )}
-          style={{
-            left: `${printArea.x * 100}%`,
-            top: `${printArea.y * 100}%`,
-            width: `${printArea.w * 100}%`,
-            height: `${printArea.h * 100}%`,
-          }}
-        >
-          {isOutsidePrintArea && (
-            <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-error text-white text-[10px] font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1 shadow-md whitespace-nowrap">
-              <AlertCircle className="w-3 h-3" /> Clipped to Print Area
+        {/* Clean Dashed Print Area Boundary — shown when placing blank or actively adjusting artwork */}
+        {(() => {
+          const showBoundary = !hasArtworkOnCanvas || hasSelection || isOutsidePrintArea;
+          return (
+            <div
+              data-testid="print-area-boundary"
+              data-visible={showBoundary ? 'true' : 'false'}
+              className={cn(
+                'absolute border-2 border-dashed pointer-events-none transition-all duration-200 z-10',
+                showBoundary ? 'opacity-100' : 'opacity-0',
+                isOutsidePrintArea
+                  ? 'border-error bg-error/10 ring-2 ring-error/25'
+                  : hasSelection
+                    ? 'border-accent/85'
+                    : 'border-accent/60'
+              )}
+              style={{
+                left: `${printArea.x * 100}%`,
+                top: `${printArea.y * 100}%`,
+                width: `${printArea.w * 100}%`,
+                height: `${printArea.h * 100}%`,
+              }}
+            >
+              {isOutsidePrintArea && (
+                <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-error text-white text-[10px] font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1 shadow-md whitespace-nowrap">
+                  <AlertCircle className="w-3 h-3" /> Clipped to Print Area
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          );
+        })()}
       </div>
 
       {/* Floating Canvas Quick Controls Bar when Artwork is Selected */}

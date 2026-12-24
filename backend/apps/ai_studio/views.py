@@ -48,6 +48,12 @@ def _get_user_or_session(request):
     return user, session_key
 
 
+def _has_conversation_access(conversation, user, session_key):
+    if conversation.user_id:
+        return bool(user and user.id == conversation.user_id)
+    return not conversation.session_key or conversation.session_key == session_key
+
+
 class ConversationListCreateView(APIView):
     """
     List user's AI conversations or create a new design chat thread.
@@ -91,7 +97,9 @@ class ConversationDetailView(RetrieveDestroyAPIView):
         user, session_key = _get_user_or_session(self.request)
         if user:
             return AIConversation.objects.filter(user=user).prefetch_related("messages", "artworks")
-        return AIConversation.objects.all().prefetch_related("messages", "artworks")
+        return AIConversation.objects.filter(
+            user__isnull=True, session_key=session_key
+        ).prefetch_related("messages", "artworks")
 
 
 class SendMessageView(APIView):
@@ -109,7 +117,7 @@ class SendMessageView(APIView):
 
         try:
             conversation = AIConversation.objects.get(id=id)
-            if conversation.user and request.user.is_authenticated and conversation.user != request.user:
+            if not _has_conversation_access(conversation, user, session_key):
                 return Response(
                     {"error": "Unauthorized access to design conversation."},
                     status=status.HTTP_403_FORBIDDEN,
@@ -197,7 +205,7 @@ class SendMessageStreamView(APIView):
 
         try:
             conversation = AIConversation.objects.get(id=id)
-            if conversation.user and request.user.is_authenticated and conversation.user != request.user:
+            if not _has_conversation_access(conversation, user, session_key):
                 return Response(
                     {"error": "Unauthorized access to design conversation."},
                     status=status.HTTP_403_FORBIDDEN,
@@ -289,7 +297,15 @@ class ArtworkDeleteView(APIView):
         user, session_key = _get_user_or_session(request)
         try:
             artwork = GeneratedArtwork.objects.get(id=id)
-            if artwork.user and request.user.is_authenticated and artwork.user != request.user:
+            if artwork.user_id:
+                if not user or artwork.user_id != user.id:
+                    return Response(
+                        {"error": "Unauthorized access to artwork."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+            elif artwork.conversation_id and not _has_conversation_access(
+                artwork.conversation, user, session_key
+            ):
                 return Response(
                     {"error": "Unauthorized access to artwork."},
                     status=status.HTTP_403_FORBIDDEN,

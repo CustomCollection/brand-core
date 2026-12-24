@@ -6,7 +6,7 @@ from decimal import Decimal
 import uuid
 from PIL import Image
 
-from apps.catalog.models import Category, PrintingMethod
+from apps.catalog.models import Category
 from apps.common.exceptions import BadRequest
 from apps.common.s3_storage import (
     PREFIX_ARTWORK,

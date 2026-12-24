@@ -9,7 +9,6 @@ from django.conf import settings
 from django.utils import timezone
 
 from apps.common.exceptions import BadRequest
-from apps.orders.models import Order
 
 from .models import Payment
 

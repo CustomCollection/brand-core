@@ -4,10 +4,10 @@ Serializers for Design Editor sessions, placements, and canvas objects.
 
 from rest_framework import serializers
 
-from apps.catalog.models import Category, PrintingMethod
+from apps.catalog.models import PrintingMethod
 from apps.catalog.serializers import CategoryDetailSerializer, ColorCatalogSerializer, PrintingMethodSerializer, SizeCatalogSerializer
 from apps.products.models import Color, Size
-from .models import DesignAsset, DesignSession, DesignVersion, PlacementDesign
+from .models import DesignAsset, DesignSession, PlacementDesign
 
 
 class PlacementDesignSerializer(serializers.ModelSerializer):

@@ -267,3 +267,72 @@ class QikinkPricingAndReviewTests(TestCase):
         ):
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 200, f"Admin page {url} returned {resp.status_code}")
+
+    @override_settings(QIKINK_VERIFY_ASSET_URLS=False)
+    def test_public_apis_never_leak_vendor_or_margin_fields_and_block_non_staff(self):
+        from rest_framework.test import APIClient
+
+        fo = submit_design_session_to_qikink(
+            design_session=self.session,
+            address_id=self.address.id,
+            quantity=1,
+            gateway="COD",
+            user=self.user,
+        )
+        order = fo.order
+
+        # 1. Customer order detail endpoint hides internal margins and vendor strings
+        api_client = APIClient()
+        api_client.force_authenticate(user=self.user)
+        order_res = api_client.get(f"/api/v1/orders/{order.order_number}/")
+        self.assertEqual(order_res.status_code, 200)
+        order_body = str(order_res.json()).lower()
+        for forbidden in ("profit", "safety_buffer", "actual_qikink_cost", "net_margin", "qikink"):
+            self.assertNotIn(forbidden, order_body)
+
+        # 2. Catalog endpoints do not expose Qikink SKU/print codes
+        cat_res = api_client.get(f"/api/v1/catalog/categories/{self.category.slug}/")
+        self.assertEqual(cat_res.status_code, 200)
+        self.assertNotIn("qikink", str(cat_res.json()).lower())
+
+        pm_res = api_client.get("/api/v1/catalog/printing-methods/")
+        self.assertEqual(pm_res.status_code, 200)
+        self.assertNotIn("qikink", str(pm_res.json()).lower())
+
+        # 3. Non-staff regular user cannot hit admin review/dispatch endpoints
+        self.client.force_login(self.user)
+        for admin_url in (
+            f"/admin/orders/order/{order.pk}/send-to-qikink/",
+            f"/admin/orders/order/{order.pk}/confirm-call/",
+        ):
+            r = self.client.post(admin_url)
+            self.assertEqual(r.status_code, 302)
+            self.assertIn("/admin/login/", r.url)
+
+    @override_settings(
+        QIKINK_BASE_URL="https://api.qikink.com",
+        QIKINK_CLIENT_ID="cid_live",
+        QIKINK_CLIENT_SECRET="secret_live",
+        QIKINK_SANDBOX_SECRET="secret_sandbox",
+    )
+    def test_qikink_adapter_uses_live_secret_on_live_url(self):
+        from apps.fulfillment.services import QikinkAdapter
+
+        adapter = QikinkAdapter()
+        self.assertFalse(adapter.is_sandbox)
+        self.assertEqual(adapter.base_url, "https://api.qikink.com")
+        self.assertEqual(adapter.client_secret, "secret_live")
+
+    @override_settings(
+        QIKINK_BASE_URL="https://sandbox.qikink.com",
+        QIKINK_CLIENT_ID="cid_sbx",
+        QIKINK_CLIENT_SECRET="",
+        QIKINK_SANDBOX_SECRET="secret_sandbox",
+    )
+    def test_qikink_adapter_uses_sandbox_secret_on_sandbox_url(self):
+        from apps.fulfillment.services import QikinkAdapter
+
+        adapter = QikinkAdapter()
+        self.assertTrue(adapter.is_sandbox)
+        self.assertEqual(adapter.base_url, "https://sandbox.qikink.com")
+        self.assertEqual(adapter.client_secret, "secret_sandbox")

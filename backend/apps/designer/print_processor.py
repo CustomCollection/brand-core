@@ -119,9 +119,9 @@ def get_upscaler() -> BaseUpscaler:
     return HighQualityLocalUpscaler()
 
 
-def _encode_png_with_dpi(image: Image.Image, dpi: int) -> bytes:
+def _encode_png_with_dpi(image: Image.Image, dpi: int, compress_level: int = 4, optimize: bool = False) -> bytes:
     buf = io.BytesIO()
-    image.save(buf, format="PNG", dpi=(dpi, dpi), optimize=True, compress_level=9)
+    image.save(buf, format="PNG", dpi=(dpi, dpi), optimize=optimize, compress_level=compress_level)
     return buf.getvalue()
 
 
@@ -201,7 +201,10 @@ def prepare_print_png(
             step_h = max(1, round(final_h_in * dpi))
             candidate_img = _premultiplied_resize_rgba(base_300_img, (step_w, step_h))
 
-        png_bytes = _encode_png_with_dpi(candidate_img, dpi)
+        # Fast level-4 PNG encode (~3-5x faster on CPU); only fall back to level-9 if > 24.5 MB
+        png_bytes = _encode_png_with_dpi(candidate_img, dpi, compress_level=4, optimize=False)
+        if len(png_bytes) > MAX_PRINT_FILE_BYTES:
+            png_bytes = _encode_png_with_dpi(candidate_img, dpi, compress_level=9, optimize=True)
         if len(png_bytes) <= MAX_PRINT_FILE_BYTES:
             return PrintReadyResult(
                 png_bytes=png_bytes,
@@ -239,8 +242,12 @@ def optimize_mockup_image(
         img = img.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.Resampling.LANCZOS)
 
     png_buf = io.BytesIO()
-    img.save(png_buf, format="PNG", optimize=True, compress_level=9)
+    img.save(png_buf, format="PNG", optimize=False, compress_level=4)
     png_bytes = png_buf.getvalue()
+    if len(png_bytes) > max_bytes:
+        png_buf = io.BytesIO()
+        img.save(png_buf, format="PNG", optimize=True, compress_level=9)
+        png_bytes = png_buf.getvalue()
     if len(png_bytes) <= max_bytes:
         return png_bytes, "image/png"
 

@@ -4,11 +4,10 @@ Django base settings for CustomCollection project.
 Common settings shared across all environments.
 """
 
-import os
 from datetime import timedelta
 from pathlib import Path
 
-from decouple import Csv, config
+from decouple import config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -288,13 +287,26 @@ LOGIN_REDIRECT_URL = "/admin/"
 RAZORPAY_KEY_ID = config("RAZORPAY_KEY_ID", default="")
 RAZORPAY_KEY_SECRET = config("RAZORPAY_KEY_SECRET", default="")
 
-# Qikink Fulfillment (Phase 1: Sandbox DTF)
+# Qikink Fulfillment (Switch cleanly via QIKINK_SANDBOX_MODE=True/False in .env)
+_qikink_sandbox_env = config("QIKINK_SANDBOX_MODE", default="").strip()
+_qikink_base_url_env = config("QIKINK_BASE_URL", default="").strip().rstrip("/")
+if _qikink_sandbox_env != "":
+    QIKINK_SANDBOX_MODE = _qikink_sandbox_env.lower() in ("1", "true", "yes", "on")
+    QIKINK_BASE_URL = (
+        "https://sandbox.qikink.com" if QIKINK_SANDBOX_MODE else "https://api.qikink.com"
+    )
+elif _qikink_base_url_env:
+    QIKINK_BASE_URL = _qikink_base_url_env
+    QIKINK_SANDBOX_MODE = "sandbox" in QIKINK_BASE_URL.lower()
+else:
+    QIKINK_SANDBOX_MODE = True
+    QIKINK_BASE_URL = "https://sandbox.qikink.com"
+
 QIKINK_CLIENT_ID = config("QIKINK_CLIENT_ID", default="")
+QIKINK_CLIENT_SECRET = config("QIKINK_CLIENT_SECRET", default="")
 QIKINK_SANDBOX_SECRET = config("QIKINK_SANDBOX_SECRET", default="")
-QIKINK_BASE_URL = config("QIKINK_BASE_URL", default="https://sandbox.qikink.com").rstrip("/")
 
 # Django Unfold Admin Portal Configuration
-from django.templatetags.static import static
 from django.urls import reverse_lazy
 
 UNFOLD = {

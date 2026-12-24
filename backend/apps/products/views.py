@@ -7,8 +7,6 @@ happens exclusively through Django Admin.
 
 from django.db import models as db_models
 from rest_framework import generics, permissions
-from rest_framework.response import Response
-from rest_framework.views import APIView
 
 from .filters import ProductFilter
 from .models import Color, Product, Size

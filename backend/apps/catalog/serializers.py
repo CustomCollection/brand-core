@@ -5,7 +5,7 @@ Serializers for Catalog & Provider Mapping.
 from rest_framework import serializers
 
 from apps.products.models import Color, Size
-from .models import Category, CategoryPlacementConfig, PrintingMethod, ProviderProductMapping
+from .models import Category, CategoryPlacementConfig, PrintingMethod
 
 
 class SizeCatalogSerializer(serializers.ModelSerializer):
@@ -27,7 +27,6 @@ class PrintingMethodSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "code",
-            "qikink_print_type_id",
             "description",
             "rate_per_sq_in",
             "min_charge",
@@ -154,7 +153,6 @@ class CategoryDetailSerializer(serializers.ModelSerializer):
             "hex_code": swatch_hex,
             "swatch_hex": swatch_hex,
             "canvas_hex": canvas_hex,
-            "qikink_color_code": overrides.get("qikink_color_code", ""),
             "sort_order": color.sort_order,
         }
 

@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management.base import BaseCommand
 
-from apps.catalog.models import Category, ProviderProductMapping
+from apps.catalog.models import ProviderProductMapping
 from apps.designer.services import export_placement_files, get_or_create_session
 from apps.fulfillment.services import submit_design_session_to_qikink
 

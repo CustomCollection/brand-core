@@ -124,4 +124,4 @@ export const PAYMENT_METHODS = {
 
 export const TOAST_DURATION = 4000;
 
-export const IMAGE_DOMAINS = ['s3.ap-south-1.amazonaws.com', 'res.cloudinary.com', 'images.unsplash.com'];
+export const IMAGE_DOMAINS = ['s3.ap-south-1.amazonaws.com', 'images.unsplash.com'];

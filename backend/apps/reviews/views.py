@@ -27,7 +27,7 @@ class ProductReviewCreateView(generics.CreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        review = create_review(
+        create_review(
             user=request.user,
             product_slug=self.kwargs["product_slug"],
             validated_data=serializer.validated_data,

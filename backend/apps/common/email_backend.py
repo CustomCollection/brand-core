@@ -42,7 +42,8 @@ class BrevoEmailBackend(BaseEmailBackend):
             payload = {
                 "sender": {
                     "name": sender_name or "CustomCollection",
-                    "email": sender_email or getattr(settings, "BREVO_SENDER_EMAIL", sender_str := getattr(settings, "EMAIL_HOST_USER", "")),
+                    "email": sender_email
+                    or getattr(settings, "BREVO_SENDER_EMAIL", getattr(settings, "EMAIL_HOST_USER", "")),
                 },
                 "to": [{"email": to_addr} for to_addr in message.to],
                 "subject": message.subject,

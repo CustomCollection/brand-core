@@ -14,7 +14,7 @@ import re
 from collections import deque
 import requests
 from decouple import config
-from PIL import Image, ImageDraw, ImageChops
+from PIL import Image, ImageDraw
 
 logger = logging.getLogger(__name__)
 

@@ -13,7 +13,8 @@ from decimal import Decimal
 import json
 
 from django.contrib import admin, messages
-from django.http import HttpResponseRedirect
+from django.core.exceptions import PermissionDenied
+from django.http import HttpResponseNotAllowed, HttpResponseRedirect
 from django.urls import path, reverse
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
@@ -203,6 +204,12 @@ class OrderAdmin(ModelAdmin):
         return HttpResponseRedirect(reverse("admin:orders_order_change", args=[order_id]))
 
     def confirm_call_view(self, request, order_id):
+        if request.method != "POST":
+            return HttpResponseNotAllowed(["POST"])
+        order_obj = self.get_object(request, str(order_id))
+        if not self.has_change_permission(request, order_obj):
+            raise PermissionDenied
+
         from apps.fulfillment.services import mark_order_call_confirmed
 
         try:
@@ -217,6 +224,12 @@ class OrderAdmin(ModelAdmin):
         return self._redirect_to_order(order_id)
 
     def send_to_qikink_view(self, request, order_id):
+        if request.method != "POST":
+            return HttpResponseNotAllowed(["POST"])
+        order_obj = self.get_object(request, str(order_id))
+        if not self.has_change_permission(request, order_obj):
+            raise PermissionDenied
+
         from apps.fulfillment.services import send_order_to_qikink
 
         try:
@@ -578,6 +591,8 @@ class OrderAdmin(ModelAdmin):
 
     @admin.action(description="Mark selected orders as Call Confirmed")
     def mark_call_confirmed(self, request, queryset):
+        if not self.has_change_permission(request):
+            raise PermissionDenied
         from apps.fulfillment.services import mark_order_call_confirmed
 
         count = 0
@@ -591,6 +606,8 @@ class OrderAdmin(ModelAdmin):
 
     @admin.action(description="Send selected orders to Qikink")
     def send_selected_to_qikink(self, request, queryset):
+        if not self.has_change_permission(request):
+            raise PermissionDenied
         from apps.fulfillment.services import send_order_to_qikink
 
         sent_count = 0

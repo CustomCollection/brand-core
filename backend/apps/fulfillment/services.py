@@ -7,6 +7,7 @@ Strictly implements docs/Qikink API - Docs.pdf:
   - GET  /api/order/list?id=<order_id> (live order sync, 15-min TTL + terminal/sandbox guards)
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import re
 import time
@@ -24,7 +25,7 @@ from apps.accounts.models import Address
 from apps.catalog.models import ProviderProductMapping
 from apps.common.exceptions import BadRequest
 from apps.orders.models import Order, OrderItem, Shipment
-from apps.orders.services import calculate_shipping, send_order_confirmation_email
+from apps.orders.services import send_order_confirmation_email
 from apps.payments.models import Payment
 from apps.payments.services import get_razorpay_client
 from apps.pricing.services import calculate_qikink_pricing
@@ -263,9 +264,15 @@ class QikinkAdapter:
 
     def __init__(self):
         self.client_id = settings.QIKINK_CLIENT_ID
-        self.client_secret = settings.QIKINK_SANDBOX_SECRET
         self.base_url = settings.QIKINK_BASE_URL.rstrip("/")
         self.environment = "sandbox" if "sandbox" in self.base_url.lower() else "live"
+        if self.environment == "sandbox":
+            self.client_secret = (
+                getattr(settings, "QIKINK_SANDBOX_SECRET", "")
+                or getattr(settings, "QIKINK_CLIENT_SECRET", "")
+            )
+        else:
+            self.client_secret = getattr(settings, "QIKINK_CLIENT_SECRET", "")
 
     @property
     def is_sandbox(self):
@@ -273,9 +280,14 @@ class QikinkAdapter:
 
     def _validate_credentials(self):
         if not self.client_id or not self.client_secret:
+            expected_key = (
+                "QIKINK_SANDBOX_SECRET (or QIKINK_CLIENT_SECRET)"
+                if self.is_sandbox
+                else "QIKINK_CLIENT_SECRET"
+            )
             raise BadRequest(
-                "Qikink credentials are not configured in .env "
-                "(QIKINK_CLIENT_ID and QIKINK_SANDBOX_SECRET)."
+                f"Qikink {self.environment} credentials are not configured in .env "
+                f"(QIKINK_CLIENT_ID and {expected_key})."
             )
 
     def get_access_token(self, force_refresh=False):
@@ -457,31 +469,41 @@ class QikinkAdapter:
         return rows[0] if rows and isinstance(rows[0], dict) else None
 
 
+def _check_single_public_url(url):
+    clean_url = (url or "").strip()
+    if not clean_url.startswith("https://") or len(clean_url) > 512:
+        raise BadRequest(f"Invalid asset URL for Qikink: {clean_url}")
+    try:
+        resp = requests.head(clean_url, allow_redirects=True, timeout=10)
+        if resp.status_code in (403, 405):
+            resp = requests.get(
+                clean_url,
+                headers={"Range": "bytes=0-0"},
+                stream=True,
+                allow_redirects=True,
+                timeout=10,
+            )
+        if resp.status_code not in (200, 206):
+            raise BadRequest(
+                f"Uploaded print/mockup asset URL is not publicly readable (HTTP {resp.status_code}): {clean_url}"
+            )
+    except requests.RequestException as exc:
+        raise BadRequest(f"Failed to verify S3 asset accessibility ({clean_url}): {exc}") from exc
+
+
 def verify_public_urls_accessible(urls):
     """
-    Confirm every design_link and mockup_link is <= 512 chars HTTPS and resolves
-    publicly with HTTP 200 before calling Qikink POST /api/order/create.
+    Concurrently confirm every design_link and mockup_link is <= 512 chars HTTPS and
+    resolves publicly with HTTP 200 before calling Qikink POST /api/order/create.
     """
-    for url in urls:
-        clean_url = (url or "").strip()
-        if not clean_url.startswith("https://") or len(clean_url) > 512:
-            raise BadRequest(f"Invalid asset URL for Qikink: {clean_url}")
-        try:
-            resp = requests.head(clean_url, allow_redirects=True, timeout=10)
-            if resp.status_code in (403, 405):
-                resp = requests.get(
-                    clean_url,
-                    headers={"Range": "bytes=0-0"},
-                    stream=True,
-                    allow_redirects=True,
-                    timeout=10,
-                )
-            if resp.status_code not in (200, 206):
-                raise BadRequest(
-                    f"Uploaded print/mockup asset URL is not publicly readable (HTTP {resp.status_code}): {clean_url}"
-                )
-        except requests.RequestException as exc:
-            raise BadRequest(f"Failed to verify S3 asset accessibility ({clean_url}): {exc}") from exc
+    unique_urls = [u for u in dict.fromkeys(urls or []) if u is not None]
+    if not unique_urls:
+        return
+    if len(unique_urls) == 1:
+        _check_single_public_url(unique_urls[0])
+        return
+    with ThreadPoolExecutor(max_workers=min(6, len(unique_urls))) as pool:
+        list(pool.map(_check_single_public_url, unique_urls))
 
 
 def validate_qikink_order_payload(payload):
@@ -1239,17 +1261,14 @@ def send_order_to_qikink(order_id):
 
 
 def serialize_tracking_info(fo, *, from_cache=True, tracking_mode="live", sync_reason="", sync_error=""):
-    """Build consistent tracking JSON payload from a FulfillmentOrder record."""
+    """Build consistent customer-safe tracking JSON payload from a FulfillmentOrder record."""
     if not fo:
         return None
     return {
         "fulfillment_reference": fo.qikink_order_id or fo.qikink_order_number,
-        "qikink_order_id": fo.qikink_order_id,
-        "qikink_order_number": fo.qikink_order_number,
         "sku": fo.sku,
         "environment": fo.environment,
         "fulfillment_status": fo.fulfillment_status,
-        "raw_qikink_status": fo.raw_qikink_status,
         "awb_number": fo.awb_number,
         "courier_name": fo.courier_name,
         "tracking_url": fo.tracking_url,
@@ -1313,7 +1332,7 @@ def sync_order_tracking(order, force_refresh=False):
             from_cache=True,
             tracking_mode="live",
             sync_reason="sync_error",
-            sync_error=str(exc),
+            sync_error=f"Tracking sync temporarily unavailable ({exc})",
         )
 
     if not row:
@@ -1385,7 +1404,7 @@ def sync_order_tracking(order, force_refresh=False):
 
         if awb or courier:
             shipment_defaults = {
-                "courier": (courier or "Qikink Courier")[:100],
+                "courier": (courier or "Express Courier")[:100],
                 "tracking_number": (awb or "Pending")[:100],
             }
             if mapped_order_status in {Order.Status.SHIPPED, Order.Status.OUT_FOR_DELIVERY, Order.Status.DELIVERED}:

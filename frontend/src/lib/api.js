@@ -102,6 +102,7 @@ async function request(endpoint, options = {}) {
   }
 
   // ─── Handle 401 with token refresh ───
+  const isServer = typeof window === 'undefined';
   if (response.status === 401 && !isRetry && !isServer) {
     if (!isRefreshing) {
       isRefreshing = true;

@@ -19,6 +19,7 @@ import { useAuth } from '@/context/AuthContext';
 import { apiGet, apiPost } from '@/lib/api';
 import { ENDPOINTS } from '@/lib/endpoints';
 import { DESIGN_ENDPOINTS } from '@/lib/designEndpoints';
+import { trimTransparentBounds } from '@/lib/imageTrim';
 import { formatExactPrice } from '@/lib/utils';
 import useDesignSession from '@/hooks/useDesignSession';
 import PlacementSidebar from '@/components/design/editor/PlacementSidebar';
@@ -41,8 +42,15 @@ export default function DesignEditorSessionPage({ params }) {
   const canvasRef = useRef(null);
   const [isAIDrawerOpen, setIsAIDrawerOpen] = useState(false);
 
-  // Unified Checkout state
+  // Unified Checkout & Export Loader state
+  const [isPreparingArtwork, setIsPreparingArtwork] = useState(false);
   const [isExportingOrder, setIsExportingOrder] = useState(false);
+  const [exportProgress, setExportProgress] = useState({
+    stepIndex: 0,
+    percent: 0,
+    title: '',
+    detail: '',
+  });
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [exportedPlacements, setExportedPlacements] = useState([]);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
@@ -159,12 +167,13 @@ export default function DesignEditorSessionPage({ params }) {
   useEffect(() => {
     if (!category?.id) return;
     let cancelled = false;
-    const activePlacementsPayload = Object.entries(placementsState)
-      .filter(([, p]) => p?.hasArtwork)
-      .map(([code, p]) => ({
+    const parsedEntries = JSON.parse(studioPricingDepsKey);
+    const activePlacementsPayload = parsedEntries
+      .filter(([, hasArt]) => hasArt)
+      .map(([code, , widthIn, heightIn]) => ({
         zone: code,
-        width_in: Number(p.widthInches || 0),
-        height_in: Number(p.heightInches || 0),
+        width_in: Number(widthIn || 0),
+        height_in: Number(heightIn || 0),
       }));
 
     setIsStudioPricingLoading(true);
@@ -192,7 +201,7 @@ export default function DesignEditorSessionPage({ params }) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [category?.id, selectedPrintingMethod?.id, studioPricingDepsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [category?.id, selectedPrintingMethod?.id, studioPricingDepsKey]);
 
   // Live checkout pricing inside Checkout Modal
   useEffect(() => {
@@ -205,12 +214,12 @@ export default function DesignEditorSessionPage({ params }) {
             width_in: Number(exp.width_inches || 0),
             height_in: Number(exp.height_inches || 0),
           }))
-        : Object.entries(placementsState)
-            .filter(([, p]) => p?.hasArtwork)
-            .map(([code, p]) => ({
+        : JSON.parse(studioPricingDepsKey)
+            .filter(([, hasArt]) => hasArt)
+            .map(([code, , widthIn, heightIn]) => ({
               zone: code,
-              width_in: Number(p.widthInches || 0),
-              height_in: Number(p.heightInches || 0),
+              width_in: Number(widthIn || 0),
+              height_in: Number(heightIn || 0),
             }));
 
     setIsCheckoutPricingLoading(true);
@@ -243,10 +252,11 @@ export default function DesignEditorSessionPage({ params }) {
     category?.id,
     selectedPrintingMethod?.id,
     exportedPlacements,
+    studioPricingDepsKey,
     gateway,
     airShipping,
     quantity,
-  ]); // eslint-disable-line react-hooks/exhaustive-deps
+  ]);
 
   // Fetch user's saved addresses when opening checkout
   const fetchUserAddresses = async () => {
@@ -277,13 +287,29 @@ export default function DesignEditorSessionPage({ params }) {
   };
 
   const handleAddArtwork = async (file) => {
-    const asset = await uploadArtworkFile(file);
-    if (canvasRef.current && asset?.image_url) {
-      canvasRef.current.addArtwork(
-        asset.image_url,
-        asset.width_px || 1200,
-        asset.height_px || 1200
-      );
+    setIsPreparingArtwork(true);
+    try {
+      let uploadTarget = file;
+      try {
+        const trimmed = await trimTransparentBounds(file, { filename: file?.name || 'artwork.png' });
+        if (trimmed.wasTrimmed && trimmed.file) {
+          uploadTarget = trimmed.file;
+        }
+      } catch {
+        // Proceed with original file if browser trim fails
+      }
+
+      const asset = await uploadArtworkFile(uploadTarget);
+      if (canvasRef.current && asset?.image_url) {
+        await canvasRef.current.addArtwork(
+          asset.image_url,
+          asset.width_px || 1200,
+          asset.height_px || 1200,
+          { alreadyTrimmed: true }
+        );
+      }
+    } finally {
+      setIsPreparingArtwork(false);
     }
   };
 
@@ -296,9 +322,36 @@ export default function DesignEditorSessionPage({ params }) {
     rs: 'Right Sleeve Placement',
   };
 
-  const handleUseAIArtwork = (imageUrl, widthPx = 1024, heightPx = 1024) => {
-    if (canvasRef.current && imageUrl) {
-      canvasRef.current.addArtwork(imageUrl, widthPx, heightPx);
+  const handleUseAIArtwork = async (imageUrl, widthPx = 1024, heightPx = 1024) => {
+    if (!imageUrl) return;
+    // Immediately close AI chat so user returns straight to the active garment placement
+    setIsAIDrawerOpen(false);
+    setIsPreparingArtwork(true);
+
+    try {
+      let targetUrl = imageUrl;
+      let finalW = widthPx;
+      let finalH = heightPx;
+
+      try {
+        const trimmed = await trimTransparentBounds(imageUrl, { filename: 'ai_design.png' });
+        if (trimmed.wasTrimmed && trimmed.file) {
+          const uploaded = await uploadArtworkFile(trimmed.file);
+          if (uploaded?.image_url) {
+            targetUrl = uploaded.image_url;
+            finalW = uploaded.width_px || trimmed.width;
+            finalH = uploaded.height_px || trimmed.height;
+          }
+        }
+      } catch {
+        // Fall back to original AI artwork URL if trim/re-upload is skipped
+      }
+
+      if (canvasRef.current) {
+        await canvasRef.current.addArtwork(targetUrl, finalW, finalH, { alreadyTrimmed: true });
+      }
+    } finally {
+      setIsPreparingArtwork(false);
     }
   };
 
@@ -328,40 +381,75 @@ export default function DesignEditorSessionPage({ params }) {
     await saveSession({ thumbnailBlob });
   };
 
-  // Export 300 DPI PNGs + composite mockups and open unified Checkout Modal
+  // Export 300 DPI PNGs + composite mockups in parallel with staged user-friendly progress
   const handleProceedToOrder = async () => {
     if (!canvasRef.current || !category) return;
+    const activeList = (category.placements || []).filter(
+      (p) => placementsState[p.placement]?.hasArtwork
+    );
+
+    if (activeList.length === 0) {
+      alert('Please place at least one artwork on the garment before ordering.');
+      return;
+    }
+
+    const activeNames = activeList
+      .map((p) => (placementLabels[p.placement] || p.placement).replace(' Placement', ''))
+      .join(', ');
+
     setIsExportingOrder(true);
     setOrderError('');
+    setExportProgress({
+      stepIndex: 0,
+      percent: 15,
+      title: 'Saving your design',
+      detail: 'Locking your latest placement positions and garment selections...',
+    });
 
     try {
       await handleSaveDesign();
 
+      setExportProgress({
+        stepIndex: 1,
+        percent: 42,
+        title: `Capturing exact placements (${activeNames})`,
+        detail: 'Measuring true printable dimensions and generating garment previews...',
+      });
+
       const colorHex = selectedColor?.canvas_hex || selectedColor?.hex_code || '#FFFFFF';
-      const activeList = (category.placements || []).filter(
-        (p) => placementsState[p.placement]?.hasArtwork
+      const renderedAssets = await Promise.all(
+        activeList.map(async (pCfg) => {
+          const pData = placementsState[pCfg.placement];
+          const exported = await canvasRef.current.exportPlacementAssets(pCfg, pData, colorHex);
+          return { pCfg, exported };
+        })
       );
 
-      if (activeList.length === 0) {
-        alert('Please place at least one artwork on the garment before ordering.');
-        setIsExportingOrder(false);
-        return;
-      }
+      setExportProgress({
+        stepIndex: 2,
+        percent: 75,
+        title: 'Enhancing print quality to 300 DPI',
+        detail: 'Upscaling artwork with alpha-safe sharpening so prints come out razor sharp...',
+      });
 
-      const results = [];
-      for (const pCfg of activeList) {
-        const pData = placementsState[pCfg.placement];
-        const { designBlob, mockupBlob, widthInches, heightInches } =
-          await canvasRef.current.exportPlacementAssets(pCfg, pData, colorHex);
-        const uploaded = await exportPlacementFiles(
-          pCfg.placement,
-          designBlob,
-          mockupBlob,
-          widthInches,
-          heightInches
-        );
-        results.push(uploaded);
-      }
+      const results = await Promise.all(
+        renderedAssets.map(({ pCfg, exported }) =>
+          exportPlacementFiles(
+            pCfg.placement,
+            exported.designBlob,
+            exported.mockupBlob,
+            exported.widthInches,
+            exported.heightInches
+          )
+        )
+      );
+
+      setExportProgress({
+        stepIndex: 3,
+        percent: 96,
+        title: 'Preparing checkout',
+        detail: 'Securing print files and loading your delivery options...',
+      });
 
       setExportedPlacements(results);
       setIdempotencyKey(makeIdempotencyKey());
@@ -630,6 +718,8 @@ export default function DesignEditorSessionPage({ params }) {
               placementConfig={activePlacementConfig}
               savedPlacementData={placementsState[activePlacement]}
               onMetricsChange={handleCanvasMetricsChange}
+              onUploadTrimmedBlob={uploadArtworkFile}
+              isPreparingArtwork={isPreparingArtwork}
             />
           </div>
 
@@ -664,6 +754,58 @@ export default function DesignEditorSessionPage({ params }) {
         placementLabel={placementLabels[activePlacement] || activePlacement}
         onUseArtwork={handleUseAIArtwork}
       />
+
+      {/* Print-Ready Export Progress Overlay */}
+      {isExportingOrder && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-background border border-border rounded-xl max-w-md w-full p-6 shadow-2xl space-y-5">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-secondary border border-accent/40 flex items-center justify-center shrink-0">
+                <Loader2 className="w-5 h-5 animate-spin text-accent-dark" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold uppercase tracking-widest text-text-primary">
+                  Preparing Your Print Order
+                </h3>
+                <p className="text-xs text-text-muted mt-0.5">
+                  High-resolution print preparation in progress
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-text-primary">{exportProgress.title}</span>
+                <span className="font-mono text-accent-dark font-semibold">{exportProgress.percent}%</span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-surface border border-border overflow-hidden">
+                <div
+                  className="h-full bg-accent transition-all duration-500 rounded-full"
+                  style={{ width: `${exportProgress.percent}%` }}
+                />
+              </div>
+              <p className="text-xs text-text-secondary leading-relaxed">
+                {exportProgress.detail}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5 pt-1 text-[10px] font-semibold uppercase tracking-wider text-center">
+              {['Save', 'Placements', '300 DPI', 'Checkout'].map((lbl, idx) => (
+                <div
+                  key={lbl}
+                  className={`py-1.5 px-1 rounded border ${
+                    idx <= exportProgress.stepIndex
+                      ? 'border-accent bg-secondary/70 text-accent-dark'
+                      : 'border-border-light bg-surface text-text-muted'
+                  }`}
+                >
+                  {lbl}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Unified Platform Order Checkout Modal */}
       {isOrderModalOpen && (

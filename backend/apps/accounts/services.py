@@ -16,7 +16,7 @@ from django.utils.html import strip_tags
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from apps.common.exceptions import BadRequest, NotFound
+from apps.common.exceptions import BadRequest
 
 from .tokens import email_verification_token
 

@@ -68,9 +68,10 @@ def _build_customer_price_breakdown(obj):
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
-    """Snapshot order item — read-only."""
+    """Snapshot order item — read-only and scrubbed of internal cost/margin fields."""
 
     line_total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    design_snapshot = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderItem
@@ -86,6 +87,23 @@ class OrderItemSerializer(serializers.ModelSerializer):
             "line_total",
             "design_snapshot",
         ]
+
+    def get_design_snapshot(self, obj):
+        snap = obj.design_snapshot
+        if not isinstance(snap, dict):
+            return snap
+        return {
+            "session_id": snap.get("session_id"),
+            "title": snap.get("title"),
+            "category_name": snap.get("category_name"),
+            "category_slug": snap.get("category_slug"),
+            "color_name": snap.get("color_name"),
+            "color_hex": snap.get("color_hex"),
+            "size_name": snap.get("size_name"),
+            "gateway": snap.get("gateway"),
+            "air_shipping": snap.get("air_shipping", False),
+            "placements": snap.get("placements") or [],
+        }
 
 
 class ShipmentSerializer(serializers.ModelSerializer):
@@ -140,7 +158,7 @@ class OrderListSerializer(serializers.ModelSerializer):
 
 
 class OrderDetailSerializer(serializers.ModelSerializer):
-    """Full order detail with items, shipment, payment, refund, and Qikink tracking."""
+    """Full order detail with items, shipment, payment, refund, and fulfillment tracking."""
 
     items = OrderItemSerializer(many=True, read_only=True)
     shipment = ShipmentSerializer(read_only=True)
@@ -181,8 +199,6 @@ class OrderDetailSerializer(serializers.ModelSerializer):
             return None
         return {
             "fulfillment_reference": fo.qikink_order_id or fo.qikink_order_number,
-            "qikink_order_id": fo.qikink_order_id,
-            "qikink_order_number": fo.qikink_order_number,
             "sku": fo.sku,
             "environment": fo.environment,
             "fulfillment_status": fo.fulfillment_status,

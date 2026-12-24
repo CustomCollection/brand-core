@@ -17,13 +17,12 @@ from PIL import Image, ImageDraw
 from rest_framework.test import APIClient
 
 from apps.ai_studio.adapters import (
-    CloudflareImageAdapter,
     CloudflareTextAdapter,
     _clean_assistant_reply,
     _sanitize_diffusion_prompt,
     process_transparency_fast,
 )
-from apps.ai_studio.models import AIConversation, AIMessage
+from apps.ai_studio.models import AIConversation
 
 User = get_user_model()
 

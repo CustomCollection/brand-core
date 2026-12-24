@@ -118,3 +118,6 @@ frontend/coverage/
 
 assets/
 docs/
+audit_renders/
+*.bak
+*.orig

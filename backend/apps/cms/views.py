@@ -13,7 +13,6 @@ from apps.products.serializers import ProductListSerializer
 
 from .models import (
     AnnouncementBar,
-    ContactMessage,
     HeroBanner,
     HomepageSection,
     NewsletterSubscriber,
@@ -24,7 +23,6 @@ from .serializers import (
     ContactMessageSerializer,
     HeroBannerSerializer,
     HomepageSectionSerializer,
-    NewsletterSubscriberSerializer,
     SiteConfigSerializer,
 )
 

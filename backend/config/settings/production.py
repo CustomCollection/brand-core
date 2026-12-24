@@ -11,18 +11,32 @@ DEBUG = False
 
 ALLOWED_HOSTS = config(
     "ALLOWED_HOSTS",
-    default=".koyeb.app,.onrender.com,localhost,127.0.0.1",
+    default="localhost,127.0.0.1",
     cast=Csv(),
 )
 
-# CORS — allow all origins by default to reduce overhead
-CORS_ALLOW_ALL_ORIGINS = config("CORS_ALLOW_ALL_ORIGINS", default=True, cast=bool)
-CORS_ALLOWED_ORIGINS = config("CORS_ALLOWED_ORIGINS", default="", cast=Csv())
+# CORS — strictly driven by CORS_ALLOWED_ORIGINS environment variable
+CORS_ALLOW_ALL_ORIGINS = config("CORS_ALLOW_ALL_ORIGINS", default=False, cast=bool)
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in config(
+        "CORS_ALLOWED_ORIGINS",
+        default=config("FRONTEND_URL", default="http://localhost:3000"),
+        cast=Csv(),
+    )
+    if origin.strip()
+]
 
-# CSRF — trusted origins for cross-domain requests (auto-trusts Vercel & Render + any custom domain)
-_default_csrf = ["https://*.vercel.app", "https://*.onrender.com", "http://localhost:3000"]
-_custom_csrf = [x.strip() for x in config("CSRF_TRUSTED_ORIGINS", default="", cast=Csv()) if x.strip()]
-CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(_default_csrf + _custom_csrf))
+# CSRF — strictly driven by CSRF_TRUSTED_ORIGINS environment variable
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in config(
+        "CSRF_TRUSTED_ORIGINS",
+        default=config("FRONTEND_URL", default="http://localhost:3000"),
+        cast=Csv(),
+    )
+    if origin.strip()
+]
 
 # Email — use Brevo HTTP API (recommended on Render free tier to bypass port blocking), Resend, or SMTP
 if config("BREVO_API_KEY", default=""):

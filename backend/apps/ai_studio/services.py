@@ -9,14 +9,13 @@ Handles:
 - Seamless artwork persistence and token deduction.
 """
 
-import io
 import logging
 import time
 from django.utils import timezone
 
 from apps.common.s3_storage import PREFIX_AI, upload_bytes_to_s3, upload_file_to_s3
 from .adapters import AIServicePipeline
-from .models import AIConversation, AIMessage, GeneratedArtwork, UserTokenAccount
+from .models import AIMessage, GeneratedArtwork, UserTokenAccount
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +64,6 @@ def _should_allow_background(user_prompt, refined_prompt):
     an isolated transparent sticker cutout.
     """
     user_lower = (user_prompt or "").lower()
-    refined_lower = (refined_prompt or "").lower()
 
     # Negative indicators (explicitly requesting transparency or isolation)
     negative_cues = [
