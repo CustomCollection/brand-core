@@ -5,13 +5,20 @@ echo "=========================================="
 echo " CustomCollection Backend - Starting Up"
 echo "=========================================="
 
-# Wait for PostgreSQL to be ready
+# Wait for PostgreSQL only if DB_HOST is set and not localhost (with 30s max wait)
 if [ -n "$DB_HOST" ] && [ "$DB_HOST" != "localhost" ]; then
     echo "Waiting for PostgreSQL at ${DB_HOST}:${DB_PORT:-5432}..."
+    MAX_RETRIES=30
+    COUNT=0
     while ! nc -z "${DB_HOST}" "${DB_PORT:-5432}"; do
+        COUNT=$((COUNT + 1))
+        if [ "$COUNT" -ge "$MAX_RETRIES" ]; then
+            echo "Warning: PostgreSQL check timed out after ${MAX_RETRIES}s. Proceeding..."
+            break
+        fi
         sleep 1
     done
-    echo "PostgreSQL is ready!"
+    echo "PostgreSQL check finished."
 fi
 
 # Run database migrations
@@ -22,18 +29,20 @@ python manage.py migrate --noinput
 echo "Collecting static files..."
 python manage.py collectstatic --noinput
 
-# Create superuser if env vars are set and user doesn't exist
+# Create superuser safely using os.environ if env vars are set
 if [ -n "$DJANGO_SUPERUSER_EMAIL" ] && [ -n "$DJANGO_SUPERUSER_PASSWORD" ]; then
     echo "Checking for superuser..."
     python manage.py shell -c "
+import os
 from django.contrib.auth import get_user_model
 User = get_user_model()
-if not User.objects.filter(email='${DJANGO_SUPERUSER_EMAIL}').exists():
+email = os.environ['DJANGO_SUPERUSER_EMAIL']
+if not User.objects.filter(email=email).exists():
     User.objects.create_superuser(
-        email='${DJANGO_SUPERUSER_EMAIL}',
-        password='${DJANGO_SUPERUSER_PASSWORD}',
-        first_name='${DJANGO_SUPERUSER_FIRST_NAME:-Admin}',
-        last_name='${DJANGO_SUPERUSER_LAST_NAME:-User}'
+        email=email,
+        password=os.environ['DJANGO_SUPERUSER_PASSWORD'],
+        first_name=os.environ.get('DJANGO_SUPERUSER_FIRST_NAME', 'Admin'),
+        last_name=os.environ.get('DJANGO_SUPERUSER_LAST_NAME', 'User')
     )
     print('Superuser created successfully.')
 else:
@@ -46,7 +55,7 @@ if [ "$DJANGO_ENV" = "production" ]; then
     echo "Starting Gunicorn (production)..."
     exec gunicorn config.wsgi:application \
         --bind "0.0.0.0:${PORT:-8000}" \
-        --workers "${GUNICORN_WORKERS:-3}" \
+        --workers "${GUNICORN_WORKERS:-2}" \
         --timeout "${GUNICORN_TIMEOUT:-120}" \
         --access-logfile - \
         --error-logfile -
