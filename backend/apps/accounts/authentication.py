@@ -22,18 +22,27 @@ class CookieJWTAuthentication(JWTAuthentication):
 
     def authenticate(self, request):
         """
-        Attempt to authenticate using the access token cookie.
+        Attempt to authenticate using the access token cookie or Authorization
+        Bearer header (supporting cross-origin deployments where third-party
+        cookies may be blocked by browsers like Safari or Chrome Incognito).
 
         Returns:
             A (user, validated_token) tuple if authentication succeeds.
-            None if no token cookie is present (allows other auth backends to try).
+            None if neither cookie nor header token is present.
         """
         cookie_name = settings.SIMPLE_JWT.get("AUTH_COOKIE", "access_token")
         raw_token = request.COOKIES.get(cookie_name)
+        has_auth_header = bool(self.get_header(request))
+
+        # Prefer explicit Authorization Bearer header when provided so a freshly
+        # refreshed token is never shadowed by a stale/blocked cookie.
+        if has_auth_header:
+            header_auth = super().authenticate(request)
+            if header_auth is not None:
+                return header_auth
 
         if raw_token is None:
-            # No cookie found — fall back to header-based auth
-            return super().authenticate(request)
+            return None
 
         validated_token = self.get_validated_token(raw_token)
         return self.get_user(validated_token), validated_token

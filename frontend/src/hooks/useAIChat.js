@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { apiGet, apiPost, apiDelete, getBaseUrl } from '@/lib/api';
+import { apiGet, apiPost, apiDelete, authenticatedFetch } from '@/lib/api';
 import { DESIGN_ENDPOINTS } from '@/lib/designEndpoints';
 
 /**
@@ -189,12 +189,13 @@ export default function useAIChat(initialChatId = null) {
         formData.append('reference_url', referenceUrl);
       }
 
-      const streamUrl = `${getBaseUrl()}${DESIGN_ENDPOINTS.AI_STUDIO.SEND_MESSAGE_STREAM(targetChatId)}`;
-      const streamResp = await fetch(streamUrl, {
-        method: 'POST',
-        body: formData,
-        credentials: 'include',
-      });
+      const streamResp = await authenticatedFetch(
+        DESIGN_ENDPOINTS.AI_STUDIO.SEND_MESSAGE_STREAM(targetChatId),
+        {
+          method: 'POST',
+          body: formData,
+        }
+      );
 
       let res = null;
       if (streamResp.ok && streamResp.body) {

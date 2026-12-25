@@ -11,6 +11,46 @@ export function getBaseUrl() {
   return url;
 }
 
+// ─── Token Storage Helpers (Fallback when cross-origin 3rd-party cookies are blocked) ───
+const ACCESS_TOKEN_KEY = 'cc_access_token';
+const REFRESH_TOKEN_KEY = 'cc_refresh_token';
+
+function safeStorage() {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function getAccessToken() {
+  return safeStorage()?.getItem(ACCESS_TOKEN_KEY) || '';
+}
+
+export function getRefreshToken() {
+  return safeStorage()?.getItem(REFRESH_TOKEN_KEY) || '';
+}
+
+export function setAuthTokens(tokens) {
+  const storage = safeStorage();
+  if (!storage || !tokens) return;
+  if (tokens.access) storage.setItem(ACCESS_TOKEN_KEY, tokens.access);
+  if (tokens.refresh) storage.setItem(REFRESH_TOKEN_KEY, tokens.refresh);
+}
+
+export function clearAuthTokens() {
+  const storage = safeStorage();
+  if (!storage) return;
+  storage.removeItem(ACCESS_TOKEN_KEY);
+  storage.removeItem(REFRESH_TOKEN_KEY);
+}
+
+export function getAuthHeaders() {
+  const token = getAccessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 // ─── Refresh token queue to batch concurrent 401s ───
 let isRefreshing = false;
 let refreshQueue = [];
@@ -25,17 +65,25 @@ function processRefreshQueue(error) {
 
 async function refreshAccessToken() {
   const refreshUrl = `${getBaseUrl()}${ENDPOINTS.AUTH.REFRESH_TOKEN}`;
+  const refresh = getRefreshToken();
 
   const response = await fetch(refreshUrl, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
+    body: refresh ? JSON.stringify({ refresh }) : undefined,
   });
 
   if (!response.ok) {
+    clearAuthTokens();
     throw new Error('Token refresh failed');
   }
-  return response.json();
+  const payload = await response.json().catch(() => null);
+  const tokens = payload?.data?.tokens || payload?.tokens;
+  if (tokens) {
+    setAuthTokens(tokens);
+  }
+  return payload;
 }
 
 // ─── Custom error class ───
@@ -60,8 +108,14 @@ async function request(endpoint, options = {}) {
     isRetry = false,
   } = options;
 
+  const skipAuthHeader =
+    endpoint === ENDPOINTS.AUTH.LOGIN ||
+    endpoint === ENDPOINTS.AUTH.REGISTER ||
+    endpoint === ENDPOINTS.AUTH.REFRESH_TOKEN;
+
   const headers = {
     'Content-Type': 'application/json',
+    ...(skipAuthHeader ? {} : getAuthHeaders()),
     ...customHeaders,
   };
 
@@ -187,6 +241,32 @@ async function request(endpoint, options = {}) {
   }
 
   return data;
+}
+
+// ─── Streaming / Raw Fetch Helper with Bearer Fallback & 401 Refresh ───
+export async function authenticatedFetch(endpoint, options = {}, isRetry = false) {
+  const url = endpoint.startsWith('http') ? endpoint : `${getBaseUrl()}${endpoint}`;
+  const headers = {
+    ...getAuthHeaders(),
+    ...(options.headers || {}),
+  };
+
+  const response = await fetch(url, {
+    ...options,
+    headers,
+    credentials: 'include',
+  });
+
+  const isServer = typeof window === 'undefined';
+  if (response.status === 401 && !isRetry && !isServer) {
+    try {
+      await refreshAccessToken();
+      return authenticatedFetch(endpoint, options, true);
+    } catch {
+      return response;
+    }
+  }
+  return response;
 }
 
 // ─── Public API helpers ───

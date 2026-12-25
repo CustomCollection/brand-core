@@ -89,7 +89,11 @@ class LoginView(APIView):
 
         user_data = UserSerializer(result["user"]).data
         response = Response(
-            {"message": "Login successful.", "user": user_data},
+            {
+                "message": "Login successful.",
+                "user": user_data,
+                "tokens": result["tokens"],
+            },
             status=status.HTTP_200_OK,
         )
 
@@ -121,7 +125,11 @@ class TokenRefreshView(APIView):
 
     def post(self, request):
         refresh_cookie_name = settings.SIMPLE_JWT.get("AUTH_COOKIE_REFRESH", "refresh_token")
-        refresh_token_str = request.COOKIES.get(refresh_cookie_name)
+        refresh_token_str = (
+            request.COOKIES.get(refresh_cookie_name)
+            or request.data.get("refresh")
+            or request.data.get("refresh_token")
+        )
 
         if not refresh_token_str:
             return Response(
@@ -130,7 +138,10 @@ class TokenRefreshView(APIView):
             )
 
         tokens = refresh_access_token(refresh_token_str)
-        response = Response({"message": "Token refreshed."}, status=status.HTTP_200_OK)
+        response = Response(
+            {"message": "Token refreshed.", "tokens": tokens},
+            status=status.HTTP_200_OK,
+        )
         return set_auth_cookies(response, tokens)
 
 

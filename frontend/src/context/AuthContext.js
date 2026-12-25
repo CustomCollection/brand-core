@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
-import { apiGet, apiPost, apiPut } from '@/lib/api';
+import { apiGet, apiPost, apiPut, clearAuthTokens, setAuthTokens } from '@/lib/api';
 import { ENDPOINTS } from '@/lib/endpoints';
 
 const AuthContext = createContext(null);
@@ -11,7 +11,7 @@ export function AuthProvider({ children }) {
   const [isLoading, setIsLoading] = useState(true);
 
   // Fetch current user profile on mount
-  const refreshUser = useCallback(async () => {
+  const refreshUser = useCallback(async ({ throwOnError = false } = {}) => {
     try {
       const data = await apiGet(ENDPOINTS.AUTH.PROFILE);
       // Profile response: { user: {...}, phone: '...', avatar_url: '...' }
@@ -25,8 +25,9 @@ export function AuthProvider({ children }) {
       } else {
         setUser(null);
       }
-    } catch {
+    } catch (err) {
       setUser(null);
+      if (throwOnError) throw err;
     } finally {
       setIsLoading(false);
     }
@@ -38,8 +39,11 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const data = await apiPost(ENDPOINTS.AUTH.LOGIN, { email, password });
-    // Response: { message: '...', user: {...} } — cookies set by server
-    await refreshUser();
+    // Store Bearer tokens as fallback when cross-domain 3rd-party cookies are blocked
+    if (data?.tokens) {
+      setAuthTokens(data.tokens);
+    }
+    await refreshUser({ throwOnError: true });
     return data;
   }, [refreshUser]);
 
@@ -61,6 +65,7 @@ export function AuthProvider({ children }) {
     } catch {
       // Ignore errors — clear state regardless
     } finally {
+      clearAuthTokens();
       setUser(null);
     }
   }, []);
