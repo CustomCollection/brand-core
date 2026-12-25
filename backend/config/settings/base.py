@@ -306,6 +306,9 @@ QIKINK_CLIENT_ID = config("QIKINK_CLIENT_ID", default="")
 QIKINK_CLIENT_SECRET = config("QIKINK_CLIENT_SECRET", default="")
 QIKINK_SANDBOX_SECRET = config("QIKINK_SANDBOX_SECRET", default="")
 
+# Bound concurrent 300 DPI print exports per worker (raise to 2-3 on >=2GB containers)
+MAX_CONCURRENT_PRINT_EXPORTS = config("MAX_CONCURRENT_PRINT_EXPORTS", default=1, cast=int)
+
 # Django Unfold Admin Portal Configuration
 from django.urls import reverse_lazy
 

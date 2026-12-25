@@ -425,24 +425,29 @@ export default function DesignEditorSessionPage({ params }) {
         })
       );
 
-      setExportProgress({
-        stepIndex: 2,
-        percent: 75,
-        title: 'Enhancing print quality to 300 DPI',
-        detail: 'Upscaling artwork with alpha-safe sharpening so prints come out razor sharp...',
-      });
-
-      const results = await Promise.all(
-        renderedAssets.map(({ pCfg, exported }) =>
-          exportPlacementFiles(
-            pCfg.placement,
-            exported.designBlob,
-            exported.mockupBlob,
-            exported.widthInches,
-            exported.heightInches
-          )
-        )
-      );
+      const results = [];
+      for (let i = 0; i < renderedAssets.length; i++) {
+        const { pCfg, exported } = renderedAssets[i];
+        const pLabel = (placementLabels[pCfg.placement] || pCfg.placement).replace(' Placement', '');
+        const pct = 60 + Math.round(((i + 0.5) / renderedAssets.length) * 32);
+        setExportProgress({
+          stepIndex: 2,
+          percent: pct,
+          title:
+            renderedAssets.length > 1
+              ? `Enhancing ${pLabel} to 300 DPI (${i + 1}/${renderedAssets.length})`
+              : 'Enhancing print quality to 300 DPI',
+          detail: 'Upscaling artwork with alpha-safe sharpening so prints come out razor sharp...',
+        });
+        const uploaded = await exportPlacementFiles(
+          pCfg.placement,
+          exported.designBlob,
+          exported.mockupBlob,
+          exported.widthInches,
+          exported.heightInches
+        );
+        results.push(uploaded);
+      }
 
       setExportProgress({
         stepIndex: 3,
